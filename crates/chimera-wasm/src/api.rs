@@ -10,6 +10,7 @@ use chimera::creatures::voice::CreatureVoice;
 use chimera::math;
 use chimera::phonetics::beatbox::{self, BeatStep};
 use chimera::phonetics::planner::{self, PhraseInput, PlanOptions};
+use chimera::phonetics::reading::{ReadingId, SpeechRequest, SpeechResources, read_with, readings};
 use chimera::phonetics::sing::{self, MelismaOptions, NoteOnOptions, SongOptions, SungNote};
 use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
@@ -171,6 +172,42 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 Lang::Fi => to_json(&finnish::word(&word)),
             }
         }
+        // the readings this build has, each with whether it reads this text: the Voice menu is
+        // built from these, not from a list in the page
+        "readings" => {
+            let text = arg::<Option<String>>(req, "text")?.unwrap_or_default();
+            let lang = arg::<Option<Lang>>(req, "lang")?.unwrap_or_default();
+            let ipa = arg::<Option<bool>>(req, "ipa")?.unwrap_or(false);
+            // unset: the mixed reader's own rule (the page's `isMandarinText`)
+            let mixed = arg::<Option<bool>>(req, "mixed")?.unwrap_or_else(|| chimera::phonetics::speak::is_mandarin_text(&text, lang));
+            let request = SpeechRequest::new(&text, PlanOptions { lang, english_speech: true, ..Default::default() }).with_ipa(ipa).with_mixed(mixed);
+            to_json(&readings().iter().map(|r| json!({
+                "id": r.id(),
+                "label": r.label(),
+                "language": r.language(),
+                "note": r.note(),
+                "applies": r.applies(&request),
+                "default": r.id() == chimera::phonetics::reading::ORIGINAL,
+            })).collect::<Vec<_>>())
+        }
+        // a text read by a reading (`reading`: an id, or the name it had before; unset: the
+        // default). The reading that read it comes back with its phrases and plan, so the page
+        // shows what was said rather than what was asked for.
+        "speech" => {
+            let text = arg::<String>(req, "text")?;
+            let mut es = SpanishG2P::new();
+            apply_dialect(&mut es, req)?;
+            let request = SpeechRequest::new(&text, arg::<PlanOptions>(req, "options")?)
+                .with_ipa(arg::<Option<bool>>(req, "ipa")?.unwrap_or(false))
+                .with_dialect(Some(es.dialect()))
+                .with_mixed(arg::<Option<bool>>(req, "mixed")?.unwrap_or(false));
+            let res = SpeechResources { english: &st.g2p, spanish: &es, mandarin: &st.mandarin };
+            let id = arg::<Option<ReadingId>>(req, "reading")?.unwrap_or_default();
+            let (chosen, out) = read_with(id.as_str(), &request, &res).map_err(|e| e.to_string())?;
+            Ok(json!({ "reading": chosen.id(), "phrases": out.phrases, "plan": out.plan }))
+        }
+        // the page's name for `speech` before the readings had ids: the California reading, still
+        // as the `[phrases, plan]` it replied then
         "californiaSpeech" => to_json(&california::read(&st.g2p, &arg::<String>(req, "text")?, &arg::<PlanOptions>(req, "options")?)),
         "zhLoad" => {
             st.mandarin.load(&arg::<String>(req, "text")?);
