@@ -2,16 +2,16 @@
  * Voice presets: a body (with its tract's length and the register it sings in) and the tone
  * controls the app already has (Pressed, Breathy, Bright, Rough, the vibrato's rate and Sing's
  * vibrato depth), set together from one menu. They are everyday voices to pick from, not
- * imitations of anyone (#184). California is in the same menu but is a reading, not a body or a
- * tone: the accent Speak says English text in (docs/california.md), on whichever voice is chosen.
+ * imitations of anyone (#184). The readings are in the same menu but are not a body or a tone:
+ * a reading is how Speak says English words (`phonetics::reading`), on whichever voice is chosen.
  */
-import { DEFAULT_SOURCE, type VoiceSource } from "../wasm/engine.ts";
+import { DEFAULT_SOURCE, type Lang, type ReadingInfo, type VoiceSource } from "../wasm/engine.ts";
 import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyName } from "../worklet/protocol.ts";
 import { presetOf, PRESETS, sameBody, tractLength, type BodyMix } from "./body.ts";
 import { useStore } from "./store.ts";
 import { DEFAULT_VIBRATO, useSing } from "./singing.ts";
-import { useSpeech } from "./speech.ts";
+import { DEFAULT_READING, useSpeech } from "./speech.ts";
 
 /** The source values a preset sets; the rest (pitch, breath pressure, glide, fry) stay as they are. */
 export type PresetTone = Pick<VoiceSource, "tension" | "breathiness" | "brightness" | "roughness" | "vibratoRate">;
@@ -96,7 +96,9 @@ export type VoiceChoice = "default" | (typeof VOICE_PRESETS)[number]["id"];
 /** What the menu's tooltip says of each choice, and of a voice changed by hand (Custom). */
 const DEFAULT_NOTE = "The app's own tone, on the body chosen";
 const CUSTOM_NOTE = "Changed by hand · pick a voice to start again";
-const CALIFORNIA_NOTE = "American accent";
+
+/** The menu's name for a reading's language, in "(English only)". */
+const LANGUAGE_NAMES: Record<Lang, string> = { en: "English", tr: "Turkish", es: "Spanish", fi: "Finnish" };
 
 const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 const sameTone = (s: PresetTone, t: PresetTone) => TONE_KEYS.every((k) => near(s[k], t[k]));
@@ -149,22 +151,28 @@ export function chooseVoice(id: VoiceChoice): void {
   useSing.getState().setVibrato(p ? p.vibrato : DEFAULT_VIBRATO);
 }
 
-/** What the Voice menu lists: the voices, the accent, and a voice changed by hand. */
-export type VoiceItem = VoiceChoice | "california" | "custom";
+/**
+ * What the Voice menu lists: the voices, the readings other than the default one, and a voice
+ * changed by hand. A reading's id is its entry's value.
+ */
+export type VoiceItem = VoiceChoice | "custom" | string;
 
 /**
  * The Voice menu: every voice, whichever body chip is lit (listing only the lit chip's hid most of
- * them), then California. The accent is worn by a voice, so with it on the entry names both
- * ("California · Female 1"); where Speak doesn't read California (`offered`) it is greyed out and
- * the menu shows the voice alone. The plugin has no presets (its bridge carries no tract length or
- * register), and its tone is the host's parameters.
+ * them), then each reading this build has besides the default. A reading is worn by a voice, so
+ * with one on the entry names both ("California · Female 1"); where Speak doesn't read the text as
+ * that language (`applies`) it is greyed out and the menu shows the voice alone. The plugin has no
+ * presets (its bridge carries no tract length or register), and its tone is the host's parameters.
  */
-export function voiceMenu(o: { choice: VoiceChoice | null; california: boolean; offered: boolean; speak: boolean }): {
+export function voiceMenu(o: { choice: VoiceChoice | null; reading: string; readings: ReadingInfo[]; speak: boolean }): {
   value: VoiceItem;
   options: { value: VoiceItem; label: string; disabled?: boolean }[];
   note: string;
 } {
-  const accent = o.california && o.offered;
+  const accents = o.readings.filter((r) => !r.default);
+  // on only where Speak would read the text as it: another language's chip, IPA and the mixed
+  // reader's text leave the voice alone
+  const on = o.speak ? accents.find((r) => r.id === o.reading && r.applies) : undefined;
   const preset = VOICE_PRESETS.find((p) => p.id === o.choice);
   const worn = o.choice === null ? "Custom" : preset?.label;
   // the plugin's tone is the host's: its menu says nothing of it
@@ -172,19 +180,30 @@ export function voiceMenu(o: { choice: VoiceChoice | null; california: boolean; 
   const options: { value: VoiceItem; label: string; disabled?: boolean }[] = [
     { value: "default", label: "Default voice" },
     ...(inPlugin ? [] : VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }))),
-    { value: "california", label: !o.speak ? "California (Speak only)" : !o.offered ? "California (English only)" : worn ? `California · ${worn}` : "California", disabled: !o.offered },
+    ...accents.map((r) => ({
+      value: r.id,
+      label: !o.speak
+        ? `${r.label} (Speak only)`
+        : !r.applies
+          ? `${r.label} (${LANGUAGE_NAMES[r.language]} only)`
+          : worn
+            ? `${r.label} · ${worn}`
+            : r.label,
+      disabled: !o.speak || !r.applies,
+    })),
   ];
-  // with the accent on it is a way back to the same voice without it
-  if (o.choice === null) options.push({ value: "custom", label: "Custom", disabled: !accent });
-  return { value: accent ? "california" : o.choice ?? "custom", options, note: [accent && CALIFORNIA_NOTE, note].filter(Boolean).join(" · ") };
+  // with a reading on it is a way back to the same voice without it
+  if (o.choice === null) options.push({ value: "custom", label: "Custom", disabled: !on });
+  return { value: on ? on.id : o.choice ?? "custom", options, note: [on && on.note, note].filter(Boolean).join(" · ") };
 }
 
 /**
- * Pick from that menu. California only turns the accent on: the voice under it is Sing's and
- * Play's too. A voice picked where the accent is offered turns it off; elsewhere the accent isn't
- * on show, so Speak keeps it.
+ * Pick from that menu. A reading only says how English words are read: the voice under it is
+ * Sing's and Play's too. A voice picked where a reading is offered turns it off (back to the
+ * default reading); elsewhere the reading isn't on show, so Speak keeps it.
  */
-export function pickVoice(item: VoiceItem, offered: boolean): void {
-  if (offered) useSpeech.getState().edit({ california: item === "california" });
-  if (item !== "california" && item !== "custom" && !inPlugin) chooseVoice(item);
+export function pickVoice(item: VoiceItem, o: { offered: boolean; readings: ReadingInfo[] }): void {
+  const reading = o.readings.find((r) => !r.default && r.id === item);
+  if (o.offered) useSpeech.getState().edit({ reading: reading ? reading.id : o.readings.find((r) => r.default)?.id ?? DEFAULT_READING });
+  if (!reading && item !== "custom" && !inPlugin) chooseVoice(item as VoiceChoice);
 }

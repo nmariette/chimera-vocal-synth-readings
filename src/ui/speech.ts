@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import { inPlugin } from "../audio/pluginBridge.ts";
 import type { BodyMix } from "../wasm/types.ts";
-import { EnglishG2P, MandarinLexicon, hasHan, isMandarinText, speakPhrases as readText, type DialectPreset, type Lang, type Phrase } from "../wasm/engine.ts";
+import { EnglishG2P, MandarinLexicon, hasHan, isMandarinText, readings, speakPhrases as readText, type DialectPreset, type Lang, type Phrase, type ReadingInfo } from "../wasm/engine.ts";
 import { tokenizeIpa } from "../wasm/engine.ts";
 import { planPhrases, type Plan, type Segment } from "../wasm/engine.ts";
 import { engine } from "../audio/AudioEngine.ts";
@@ -17,26 +17,33 @@ export const g2p = new EnglishG2P();
 /** the Mandarin front end's lexicon, loaded when lyrics first have Han characters */
 export const zh = new MandarinLexicon();
 
+/** The reading Speak says English words in until another is chosen: the engine's default. */
+export const DEFAULT_READING = "en-original";
+
+/** The reading an old name means (`california` → `en-california`), as the engine's ids resolve it. */
+const READING_ALIASES: Record<string, string> = { california: "en-california", original: "en-original" };
+export const readingIdOf = (name: string): string => READING_ALIASES[name] ?? name;
+
 interface SpeechState {
   text: string;
   /** the text is IPA */
   ipa: boolean;
-  /** Only applies to English text, never the IPA pad or songs. */
-  california: boolean;
+  /** the reading English words are said in: a `readings()` id, never the IPA pad or a song */
+  reading: string;
   /** A direct listening link opens Speak in English, even over a saved song in another language, until a language is picked or Speak is left. */
   openInEnglish: boolean;
   rate: number;
   /** in the plugin: the lines a note says, and the next one */
   lines: string[];
   cursor: number;
-  edit: (e: { text?: string; ipa?: boolean; california?: boolean; rate?: number }) => void;
+  edit: (e: { text?: string; ipa?: boolean; reading?: string; rate?: number }) => void;
   setCursor: (i: number) => void;
 }
 
 export const useSpeech = create<SpeechState>((set) => ({
   text: "Hello. Can you hear me?",
   ipa: false,
-  california: false,
+  reading: DEFAULT_READING,
   openInEnglish: false,
   rate: 1,
   lines: [],
@@ -51,12 +58,14 @@ export const useSpeech = create<SpeechState>((set) => ({
   },
 }));
 
-/**
- * Whether all of the text is read as English, so California applies: not IPA, not another language's
- * chip, and in the browser no Mandarin in it (the plugin's Rust reads such text as English).
- */
-export function readAsEnglish(text: string, lang: Lang, ipa: boolean): boolean {
-  return !ipa && lang === "en" && (inPlugin || !isMandarinText(text, lang));
+/** The readings the engine has, each with whether it reads this text (`applies`). */
+export function readingsFor(text: string, lang: Lang, ipa: boolean): ReadingInfo[] {
+  return readings(text, lang, ipa);
+}
+
+/** The text's reading, or the default when none is chosen or this build doesn't have it. */
+export function readingOf(list: ReadingInfo[], id: string): ReadingInfo {
+  return list.find((r) => r.id === id) ?? list.find((r) => r.default) ?? list[0];
 }
 
 export interface SpokenPlan {
@@ -120,7 +129,7 @@ function playPlan(phrases: { segments: Segment[]; intonation?: string; words?: s
  * body changing) or asked to say something else; a rebuild of the audio done meanwhile doesn't
  * stop it.
  */
-export async function speakText(text: string, o: { ipa: boolean; california?: boolean; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
+export async function speakText(text: string, o: { ipa: boolean; reading?: string; lang?: Lang; dialect?: DialectPreset; body: BodyMix; rate: number; f0: number }, ready?: () => Promise<void>): Promise<SpokenPlan | null> {
   const token = ++speakToken;
   await ready?.();
   if (token !== speakToken || !text.trim()) return null;
@@ -137,10 +146,11 @@ export async function speakText(text: string, o: { ipa: boolean; california?: bo
     await Promise.all([lang === "en" || mandarin ? g2p.load().catch(() => {}) : null, mandarin && hasHan(text) ? zh.load().catch(() => {}) : null]);
     // stopped or replaced while the dictionaries loaded (the first time, a download)
     if (token !== speakToken) return null;
-    // California reads English text on its own; text with Mandarin in it keeps the mixed reader
-    if (o.california && readAsEnglish(text, lang, o.ipa)) {
-      const [spoken, plan] = g2p.readCalifornia(text, { body: o.body, f0: o.f0, rate: o.rate, t0: 0 });
-      return spoken.length ? playPlan(spoken, plan) : null;
+    // a reading reads English words: another language's chip, and text with Mandarin in it (the
+    // mixed reader's), are not a reading's
+    if (!mandarin && lang === "en") {
+      const spoken = g2p.readWith(o.reading ?? DEFAULT_READING, text, { body: o.body, f0: o.f0, rate: o.rate, t0: 0, englishSpeech: true, lang });
+      return spoken.phrases.length ? playPlan(spoken.phrases, spoken.plan) : null;
     }
     phrases = readText(text, lang, o.dialect);
   }

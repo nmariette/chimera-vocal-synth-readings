@@ -182,7 +182,7 @@ export function SpeakRight() {
   const preview = useSpeech((s) => s.openInEnglish);
   const lang = preview ? "en" : songLang;
   // kept in a store, so the plugin saves them with the project and reads them on the audio thread
-  const { text, ipa, california, rate, edit } = useSpeech();
+  const { text, ipa, reading: readingId, rate, edit } = useSpeech();
   const setText = (v: string) => edit({ text: v });
   const setIpa = (v: boolean) => edit({ ipa: v });
   const setRate = (v: number) => edit({ rate: v });
@@ -211,7 +211,7 @@ export function SpeakRight() {
     // the plugin says the next line, as a note would
     if (inPlugin) return engine.pluginSpeak();
     setBusy(true);
-    await speakText(text, { ipa, california, lang, dialect, body, rate, f0 }, async () => {
+    await speakText(text, { ipa, reading: readingId, lang, dialect, body, rate, f0 }, async () => {
       await start();
       // the audio didn't start (the error shows on the bar): speaking would only light Stop
       if (!useStore.getState().started) throw new Error("no audio");

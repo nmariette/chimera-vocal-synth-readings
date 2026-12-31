@@ -111,9 +111,14 @@ export class EnglishG2P {
     return call("g2pPhrases", { text, lang, dialect });
   }
 
-  /** The pronunciation and the score must share the same connected-speech boundaries. */
-  readCalifornia(text: string, options: PlanOptions): [Phrase[], Plan] {
-    return call("californiaSpeech", { text, options });
+  /**
+   * A text read by a reading (`readings()`'s id, or the name it had before the ids): the
+   * pronunciations to highlight and the score, which must share the same connected-speech
+   * boundaries. The reading that read it comes back too, so a build or a text where the asked-for
+   * one doesn't apply says the default reading's words rather than nothing.
+   */
+  readWith(reading: string, text: string, options: PlanOptions, o: { ipa?: boolean; mixed?: boolean; dialect?: DialectPreset } = {}): SpokenReading {
+    return call("speech", { reading, text, options, ...o });
   }
 
   /** One word → segments with lexical stress. `reduce`: weak forms of function words (speech). */
@@ -204,6 +209,38 @@ export function speakPhrases(text: string, lang: Lang = "en", dialect?: DialectP
  *  Latin script is, and only English lets pinyin stand without Han or kana beside it). */
 export function isMandarinText(text: string, lang: Lang = "en"): boolean {
   return call("zhText", { text, lang });
+}
+
+// ------------------------------------------------------------------ readings
+
+/** A reading: the id a URL, a project and the CLI say, and what the Voice menu shows of it. */
+export interface ReadingInfo {
+  id: string;
+  label: string;
+  /** the language it reads: an accent is tied to its language */
+  language: Lang;
+  /** a short note for the menu ("American accent"); "" for none */
+  note: string;
+  /** whether it reads this text at all: its language, words rather than IPA, not mixed script */
+  applies: boolean;
+  /** the reading Speak says English words in when none other is chosen */
+  default: boolean;
+}
+
+/** A text read by a reading. */
+export interface SpokenReading {
+  /** the reading that read it (the default one when the asked-for one doesn't apply) */
+  reading: string;
+  phrases: Phrase[];
+  plan: Plan;
+}
+
+/**
+ * The readings this build has, the default first, each with whether it reads this text. The Voice
+ * menu is built from these: a reading compiled out of the engine simply isn't listed.
+ */
+export function readings(text = "", lang: Lang = "en", ipa = false): ReadingInfo[] {
+  return call("readings", { text, lang, ipa });
 }
 
 // ------------------------------------------------------------------ planning

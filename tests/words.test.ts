@@ -19,7 +19,7 @@ describe("word spans", () => {
   test("California English keeps the live words on the connected pronunciation", () => {
     const text = "Wait, did you go home? I can meet you at the pool.";
     const plain = g2p.toPhrases(text);
-    const [phrases, plan] = g2p.readCalifornia(text, { body: male, rate: 1.16, t0: 0.35 });
+    const { phrases, plan } = g2p.readWith("en-california", text, { body: male, rate: 1.16, t0: 0.35 });
     const words = wordSpans(phrases, plan);
     expect(words.map((w) => w.text)).toEqual(plain.flatMap((p) => p.words!));
     const first = (ipa: string) => plan.segments.find((s) => s.ipa === ipa)!;
@@ -38,7 +38,7 @@ describe("word spans", () => {
   });
 
   test("the tap in what do you and the nasal in want to both end their own word", () => {
-    const [phrases, plan] = g2p.readCalifornia("What do you want to do? I can do it if you want to.", { body: male, t0: 0 });
+    const { phrases, plan } = g2p.readWith("en-california", "What do you want to do? I can do it if you want to.", { body: male, t0: 0 });
     const spans = wordSpans(phrases, plan);
     expect(spans.map((s) => s.text)).toEqual("what do you want to do i can do it if you want to".split(" "));
     const phones = (i: number) => {

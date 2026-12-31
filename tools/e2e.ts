@@ -807,7 +807,8 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   const voice = page.getByRole("combobox", { name: "Voice", exact: true });
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem("chimera-sing")!));
   if (saved.lang !== "fi" || saved.lyrics !== "Tässä on minun lauluni.") errors.push("[speech] listening changed the saved song");
-  if (await box.getAttribute("lang") !== "en" || await voice.inputValue() !== "california")
+  // `?voice=california` is the listening link's old name for `?reading=en-california`
+  if (await box.getAttribute("lang") !== "en" || await voice.inputValue() !== "en-california")
     errors.push("[speech] the listening link missed California English");
   // leaving Speak ends the link's English, with no language picked
   await radio("Sing").click();
@@ -817,29 +818,36 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   await page.goto(link.href, { waitUntil: "networkidle" });
   await box.fill("My bag is in the van.");
   const speak = page.getByRole("button", { name: "Speak", exact: true });
-  for (const dialect of ["california", "default"]) {
-    await voice.selectOption(dialect);
+  for (const [reading, california] of [["en-california", true], ["default", false]] as const) {
+    await voice.selectOption(reading);
     await speak.click();
     await page.getByRole("button", { name: "Stop", exact: true }).first().waitFor();
     const ipa = await page.locator(".transcription").textContent();
-    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== (dialect === "california"))
-      errors.push(`[speech] ${dialect} read bag and van as ${ipa}`);
+    if (!ipa || (ipa.includes("æ̠") && ipa.includes("æ̝")) !== california)
+      errors.push(`[speech] ${reading} read bag and van as ${ipa}`);
     await speak.waitFor();
   }
   // an accent on the voice chosen, which Sing keeps
   const shown = () => voice.locator("option:checked").textContent();
-  const offered = () => voice.locator("option[value=california]").evaluate((o: HTMLOptionElement) => !o.disabled);
+  const offered = () => voice.locator("option[value=en-california]").evaluate((o: HTMLOptionElement) => !o.disabled);
   await voice.selectOption("female1");
-  await voice.selectOption("california");
+  await voice.selectOption("en-california");
   if (await shown() !== "California · Female 1") errors.push(`[speech] California on Female 1 reads ${await shown()}`);
   // text with Mandarin in it has another reader
   await box.fill("Say 你好 to them.");
   if (await voice.inputValue() !== "female1" || await offered()) errors.push("[speech] the Voice menu says California for Mandarin text");
   await box.fill("My bag is in the van.");
-  if (await voice.inputValue() !== "california") errors.push("[speech] plain English text lost California");
+  if (await voice.inputValue() !== "en-california") errors.push("[speech] plain English text lost California");
   await radio("Sing").click();
   if (await voice.inputValue() !== "female1") errors.push("[speech] picking California changed Sing's voice");
   await radio("Speak").click();
+  // the reading's own name opens it too
+  link.searchParams.delete("voice");
+  link.searchParams.set("reading", "en-california");
+  await page.goto(link.href, { waitUntil: "networkidle" });
+  if (await voice.inputValue() !== "en-california") errors.push("[speech] ?reading=en-california missed the reading");
+  link.searchParams.delete("reading");
+  link.searchParams.set("voice", "california");
   await page.goto(link.href, { waitUntil: "networkidle" });
   await page.locator(".right-speak").getByRole("button", { name: "Turkish" }).click();
   if (await voice.inputValue() !== "default" || await offered()) errors.push("[speech] the Voice menu offers California for Turkish");

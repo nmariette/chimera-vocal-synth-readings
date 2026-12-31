@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useStore } from "./store.ts";
 import { engine } from "../audio/AudioEngine.ts";
 import { inPlugin } from "../audio/pluginBridge.ts";
@@ -24,7 +24,7 @@ import { BodyPad } from "./components/BodyPad.tsx";
 import { ResizeGrip } from "./components/ResizeGrip.tsx";
 import { presetOf, PRESETS } from "./body.ts";
 import { useSing } from "./singing.ts";
-import { readAsEnglish, useSpeech } from "./speech.ts";
+import { readingsFor, useSpeech } from "./speech.ts";
 import { chooseBody, pickVoice, voiceChoiceOf, voiceGroupOf, voiceMenu } from "./voices.ts";
 
 // three.js stays out of the first load; `fetchLateFiles` brings it in soon after
@@ -185,11 +185,14 @@ function VoiceMenu() {
   const vibrato = useSing((s) => s.vibrato);
   const songLang = useSing((s) => s.lang);
   const speak = useStore((s) => s.mode === "speak");
-  const { text, ipa, california, openInEnglish } = useSpeech();
-  const offered = speak && readAsEnglish(text, openInEnglish ? "en" : songLang, ipa);
+  const { text, ipa, reading, openInEnglish } = useSpeech();
+  // what the engine's readings say of this text: the menu is built from these, not from a list here
+  const lang = openInEnglish ? "en" : songLang;
+  const readings = useMemo(() => readingsFor(text, lang, ipa), [text, lang, ipa]);
+  const offered = speak && readings.some((r) => !r.default && r.applies);
   const choice = inPlugin ? "default" : voiceChoiceOf(body, register, source, vibrato);
-  const { value, options, note } = voiceMenu({ choice, california, offered, speak });
-  return <Menu label="Voice" title={note} value={value} options={options} onChange={(v) => pickVoice(v, offered)} />;
+  const { value, options, note } = voiceMenu({ choice, reading, readings, speak });
+  return <Menu label="Voice" title={note} value={value} options={options} onChange={(v) => pickVoice(v, { offered, readings })} />;
 }
 
 /** The tall left screen: the face (or the creature) with its overlays. No title: it shows itself. */
