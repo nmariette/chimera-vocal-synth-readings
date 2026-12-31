@@ -11,5 +11,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 smallvec = "1"
 
+[features]
+# The readings a build carries (`phonetics::reading`). The default reading is always compiled in;
+# these gate the others, so a special-purpose build can leave one out. Runtime selection is by id
+# within what was compiled in; nothing is loaded at runtime.
+default = ["reading-california"]
+reading-california = []
+
 [dev-dependencies]
 flate2 = "1"
