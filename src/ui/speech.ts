@@ -60,7 +60,10 @@ export const useSpeech = create<SpeechState>((set) => ({
 
 /** The readings the engine has, each with whether it reads this text (`applies`). */
 export function readingsFor(text: string, lang: Lang, ipa: boolean): ReadingInfo[] {
-  return readings(text, lang, ipa);
+  // the plugin's Rust plans the lines and reads any text as the project's reading, Han characters
+  // included, so its menu offers what Rust will say; in the browser the mixed reader takes Han and
+  // pinyin text instead (this was `readAsEnglish`'s `inPlugin ||`)
+  return readings(text, lang, ipa, inPlugin ? false : undefined);
 }
 
 /** The text's reading, or the default when none is chosen or this build doesn't have it. */

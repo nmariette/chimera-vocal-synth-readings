@@ -238,9 +238,13 @@ export interface SpokenReading {
 /**
  * The readings this build has, the default first, each with whether it reads this text. The Voice
  * menu is built from these: a reading compiled out of the engine simply isn't listed.
+ *
+ * `mixed`: whether the app's mixed reader says the text (Han characters or a line of pinyin). Left
+ * out, the engine applies its own rule, which is the browser's; a caller that reads such text as
+ * English anyway (the plugin, whose Rust plans the lines) says so with `false`.
  */
-export function readings(text = "", lang: Lang = "en", ipa = false): ReadingInfo[] {
-  return call("readings", { text, lang, ipa });
+export function readings(text = "", lang: Lang = "en", ipa = false, mixed?: boolean): ReadingInfo[] {
+  return call("readings", { text, lang, ipa, mixed });
 }
 
 // ------------------------------------------------------------------ planning
