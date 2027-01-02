@@ -224,6 +224,8 @@ fn the_australian_accent_says_its_word_overrides() {
         ("cure", &[("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
         ("secure", &[("s", Some(0), None), ("ɪ", Some(0), None), ("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
         ("immature", &[("ɪ", Some(0), None), ("m", Some(0), None), ("ə", Some(0), None), ("t", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        // CMUdict stresses the first syllable here (EH1 … UH2 R): the stress is on ɛ, not on the -URE vowel
+        ("epicure", &[("ɛ", Some(1), None), ("p", Some(0), None), ("ɪ", Some(0), None), ("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(0), None)]),
     ];
     for (word, want) in rows {
         let req = SpeechRequest::new(word, options());
@@ -231,12 +233,14 @@ fn the_australian_accent_says_its_word_overrides() {
         let want: Vec<(String, Option<u8>, Option<f64>)> = want.iter().map(|(i, s, l)| (i.to_string(), *s, *l)).collect();
         assert_eq!(segments(&phrases), want, "{word}");
     }
-    // the rest of the -URE class: one /j/ glide, one [ʊə] nucleus, that nucleus stressed
-    for word in ["obscure", "endure", "procure", "impure", "demure", "epicure", "inure"] {
+    // the rest of the -URE class: one /j/ glide, one [ʊə] nucleus. The stress is on that nucleus,
+    // except where CMUdict stresses an earlier syllable (epicure, above)
+    for word in ["obscure", "endure", "procure", "impure", "demure", "inure"] {
         let req = SpeechRequest::new(word, options());
         let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
         let segs = segments(&phrases);
         assert_eq!(segs.last().map(|s| s.0.as_str()), Some("ʊə"), "{word}");
+        assert_eq!(segs.last().map(|s| s.1), Some(Some(1)), "{word}: the -URE nucleus is stressed");
         assert_eq!(segs.iter().filter(|s| s.1 == Some(1)).count(), 1, "{word}: one primary stress");
         assert_eq!(segs.iter().filter(|s| s.0 == "j").count(), 1, "{word}: one /j/ glide");
     }

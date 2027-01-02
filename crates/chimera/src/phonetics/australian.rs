@@ -140,8 +140,8 @@ const LONG: f64 = 1.3;
 const JOINED: &[&str] = &["tʃ", "dʒ", "ʊə"];
 
 /// Replace the segments of a listed word with its override phones. Word boundaries stay where the
-/// reader put them: the last segment of the word keeps its `word_end` (and `dur`), so the rest of
-/// the phrase is planned as before. `words` are the phrase's word spellings, one per word end.
+/// reader put them: the override's last segment takes the word's `word_end`, so the rest of the
+/// phrase is planned as before. `words` are the phrase's word spellings, one per word end.
 fn overrides(segments: &mut Vec<Segment>, words: &[String]) {
     // walk the word ends: segments up to each `word_end` make one word
     let mut starts = vec![0usize];
