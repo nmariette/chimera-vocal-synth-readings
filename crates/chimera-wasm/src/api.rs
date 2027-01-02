@@ -10,6 +10,7 @@ use chimera::creatures::voice::CreatureVoice;
 use chimera::math;
 use chimera::phonetics::beatbox::{self, BeatStep};
 use chimera::phonetics::planner::{self, PhraseInput, PlanOptions};
+use chimera::phonetics::accent::{Accent, SpeechRequest, read_with};
 use chimera::phonetics::sing::{self, MelismaOptions, NoteOnOptions, SongOptions, SungNote};
 use chimera::phonetics::english::EnglishG2P;
 use chimera::phonetics::mandarin::MandarinLexicon;
@@ -171,6 +172,38 @@ fn dispatch(st: &mut State, req: &Value) -> Res {
                 Lang::Fi => to_json(&finnish::word(&word)),
             }
         }
+        // the accents this build has, each with whether it says this text: the Voice menu is built
+        // from these, not from a list in the page
+        "accents" => {
+            let text = arg::<Option<String>>(req, "text")?.unwrap_or_default();
+            let lang = arg::<Option<Lang>>(req, "lang")?.unwrap_or_default();
+            let ipa = arg::<Option<bool>>(req, "ipa")?.unwrap_or(false);
+            // unset: the mixed reader's own rule (the page's `isMandarinText`)
+            let mixed = arg::<Option<bool>>(req, "mixed")?.unwrap_or_else(|| chimera::phonetics::speak::is_mandarin_text(&text, lang));
+            let request = SpeechRequest::new(&text, PlanOptions { lang, english_speech: true, ..Default::default() }).with_ipa(ipa).with_mixed(mixed);
+            to_json(&Accent::ALL.iter().map(|a| json!({
+                "id": a.id(),
+                "label": a.label(),
+                "language": a.language(),
+                "note": a.note(),
+                "applies": a.applies(&request),
+                "default": *a == Accent::default(),
+            })).collect::<Vec<_>>())
+        }
+        // a text said with an accent (`accent`: an id, or the name it had before; unset: the
+        // default). The accent that said it comes back with its phrases and plan, so the page
+        // shows what was said rather than what was asked for.
+        "speech" => {
+            let text = arg::<String>(req, "text")?;
+            let request = SpeechRequest::new(&text, arg::<PlanOptions>(req, "options")?)
+                .with_ipa(arg::<Option<bool>>(req, "ipa")?.unwrap_or(false))
+                .with_mixed(arg::<Option<bool>>(req, "mixed")?.unwrap_or(false));
+            let id = arg::<Option<Accent>>(req, "accent")?.unwrap_or_default();
+            let (chosen, phrases, plan) = read_with(id.id(), &request, &st.g2p).map_err(|e| e.to_string())?;
+            Ok(json!({ "accent": chosen.id(), "phrases": phrases, "plan": plan }))
+        }
+        // the page's name for `speech` before the accents had ids: the California accent, still as
+        // the `[phrases, plan]` it replied then
         "californiaSpeech" => to_json(&california::read(&st.g2p, &arg::<String>(req, "text")?, &arg::<PlanOptions>(req, "options")?)),
         "zhLoad" => {
             st.mandarin.load(&arg::<String>(req, "text")?);

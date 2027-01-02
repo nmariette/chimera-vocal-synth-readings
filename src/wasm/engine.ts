@@ -111,9 +111,14 @@ export class EnglishG2P {
     return call("g2pPhrases", { text, lang, dialect });
   }
 
-  /** The pronunciation and the score must share the same connected-speech boundaries. */
-  readCalifornia(text: string, options: PlanOptions): [Phrase[], Plan] {
-    return call("californiaSpeech", { text, options });
+  /**
+   * A text said with an accent (`accents()`'s id, or the name it had before the ids): the
+   * pronunciations to highlight and the score, which must share the same connected-speech
+   * boundaries. The accent that said it comes back too, so a text where the asked-for one doesn't
+   * apply says the default accent's words rather than nothing.
+   */
+  readWith(accent: string, text: string, options: PlanOptions, o: { ipa?: boolean; mixed?: boolean } = {}): SpokenAccent {
+    return call("speech", { accent, text, options, ...o });
   }
 
   /** One word → segments with lexical stress. `reduce`: weak forms of function words (speech). */
@@ -204,6 +209,42 @@ export function speakPhrases(text: string, lang: Lang = "en", dialect?: DialectP
  *  Latin script is, and only English lets pinyin stand without Han or kana beside it). */
 export function isMandarinText(text: string, lang: Lang = "en"): boolean {
   return call("zhText", { text, lang });
+}
+
+// ------------------------------------------------------------------ accents
+
+/** An accent: the id a URL, a project and the CLI say, and what the Voice menu shows of it. */
+export interface AccentInfo {
+  id: string;
+  label: string;
+  /** the language it reads: an accent is tied to its language */
+  language: Lang;
+  /** a short note for the menu ("American accent"); "" for none */
+  note: string;
+  /** whether it says this text at all: its language, words rather than IPA, not mixed script */
+  applies: boolean;
+  /** the accent Speak says English words in when none other is chosen */
+  default: boolean;
+}
+
+/** A text said with an accent. */
+export interface SpokenAccent {
+  /** the accent that said it (the default one when the asked-for one doesn't apply) */
+  accent: string;
+  phrases: Phrase[];
+  plan: Plan;
+}
+
+/**
+ * The accents this build has, the default first, each with whether it says this text. The Voice
+ * menu is built from these, not from a list in the page.
+ *
+ * `mixed`: whether the app's mixed reader says the text (Han characters or a line of pinyin). Left
+ * out, the engine applies its own rule, which is the browser's; a caller that reads such text as
+ * English anyway (the plugin, whose Rust plans the lines) says so with `false`.
+ */
+export function accents(text = "", lang: Lang = "en", ipa = false, mixed?: boolean): AccentInfo[] {
+  return call("accents", { text, lang, ipa, mixed });
 }
 
 // ------------------------------------------------------------------ planning

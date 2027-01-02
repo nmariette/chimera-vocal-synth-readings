@@ -111,6 +111,19 @@ pub fn expand(ipa: &str) -> Option<&'static [&'static str]> {
         "ey" => &["e", "y"],
         "iy" => &["i", "y"],
         "ɚ" => &["ɝ"],
+        // Australian English's wide closing diphthongs (Cox & Fletcher 2017; Harrington, Cox & Evans
+        // 1997): FLEECE [ɪi], FACE [æɪ], PRICE [ɑe] (a backed onset), CHOICE [oɪ], GOAT [əʉ],
+        // MOUTH [æɔ]. Two targets each, as the English ones above.
+        "ɪi" => &["ɪ", "i"],
+        "æɪ" => &["æ", "ɪ"],
+        "ɑe" => &["ɑ", "e"],
+        "oɪ" => &["o", "ɪ"],
+        "əʉ" => &["ə", "ʉ"],
+        "æɔ" => &["æ", "ɔ"],
+        // and its non-rhotic centring diphthongs, where the English reader has a vowel and /r/
+        "ɪə" => &["ɪ", "ə"],
+        "eə" => &["e", "ə"],
+        "ʊə" => &["ʊ", "ə"],
         // rising diphthongs: a short close glide into the main vowel (Mandarin's medials: 话 ua,
         // 天 iɛ, 学 yɛ), written as one nucleus so the glide sings on the beat, inside the note
         "ia" => &["i", "a"],
@@ -202,6 +215,8 @@ pub(in crate::phonetics) fn vowel_blend(ipa: &str) -> Option<(&'static str, &'st
         // Advance the tongue with a small lip opening. Moving toward
         // open-mid /œ/ put F1 about 60 Hz too high in "good" and "put".
         "ʊ̟" => ("ʊ", "ø", 0.55),
+        // Australian GOOSE is central [ʉ], not California's fronted [ʉ̟]: part way from [u] to [y]
+        "ʉ" => ("u", "y", 0.62),
         "ʌ̟" => ("ʌ", "ɐ", 0.80),
         "ɪ̞" => ("ɪ", "ɛ", 0.26),
         "ɛ̞" => ("ɛ", "æ̞", 0.17),
@@ -1143,6 +1158,13 @@ pub struct PhraseInput {
     pub intonation: Option<Intonation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pause: Option<f64>,
+}
+
+/// A front end's phrase as the planner takes it: its own intonation and pause, not the plan's.
+impl From<&super::Phrase> for PhraseInput {
+    fn from(p: &super::Phrase) -> Self {
+        PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }
+    }
 }
 
 /// Plan consecutive phrases (each with its own breath group and intonation) from t0.
