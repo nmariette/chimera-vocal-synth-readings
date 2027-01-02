@@ -423,7 +423,7 @@ try {
   });
   check("a new plugin project starts on CHIMERA", (await voice.inputValue()) === "default" && !(await hasContact()));
   const listed = await voice.locator("option").evaluateAll((os) => (os as HTMLOptionElement[]).map((o) => o.value));
-  check("the menu has the two accents, and no preset the bridge can't carry", JSON.stringify(listed) === '["default","en-california"]', listed);
+  check("the menu has the accents, and no preset the bridge can't carry", JSON.stringify(listed) === '["default","en-california","en-australian"]', listed);
   const tone = await params();
   await voice.selectOption("en-california");
   await until("California replans the voice in Rust", async () => (await state()).settings.speech.accent === "en-california" && await hasContact());

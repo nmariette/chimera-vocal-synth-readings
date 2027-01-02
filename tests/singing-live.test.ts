@@ -825,7 +825,7 @@ describe("voice presets (#184)", () => {
     chooseVoice("default");
   });
 
-  test("the Voice menu: a reading is a way of saying English text on the voice chosen, and changes nothing else", async () => {
+  test("the Voice menu: an accent is a way of saying English text on the voice chosen, and changes nothing else", async () => {
     const { useStore } = await import("../src/ui/store.ts");
     const { DEFAULT_ACCENT, accentsFor, useSpeech } = await import("../src/ui/speech.ts");
     const { chooseBody, chooseVoice, pickVoice, voiceChoiceOf, voiceMenu } = await import("../src/ui/voices.ts");
@@ -842,11 +842,13 @@ describe("voice presets (#184)", () => {
     };
     const pick = (item: string, offered = true, books = list()) => pickVoice(item, { offered, accents: books });
     const CALIFORNIA = "en-california";
-    const voices = ["default", "male1", "female1", "female2", "child1", CALIFORNIA];
+    const AUSTRALIAN = "en-australian";
+    const voices = ["default", "male1", "female1", "female2", "child1", CALIFORNIA, AUSTRALIAN];
 
-    // the registry itself: a reading a build doesn't have is simply not listed
-    expect(list().map((a) => a.id)).toEqual([DEFAULT_ACCENT, CALIFORNIA]);
+    // the enum itself: every accent is listed, the default first
+    expect(list().map((a) => a.id)).toEqual([DEFAULT_ACCENT, CALIFORNIA, AUSTRALIAN]);
     expect(list()[0]).toMatchObject({ label: "Original", language: "en", default: true, applies: true });
+    expect(list().find((a) => a.id === AUSTRALIAN)).toMatchObject({ label: "Australian", language: "en", default: false, note: "Australian accent" });
 
     // every voice is listed whichever body is chosen, a blend and a changed tone included
     for (const body of ["male", "female", "child"] as const) {
@@ -857,6 +859,15 @@ describe("voice presets (#184)", () => {
     st().setSource({ breathiness: 0.55 });
     expect(menu().options.map((o) => o.value)).toEqual([...voices, "custom"]);
     chooseVoice("default");
+
+    // each accent is a way of saying English, so it names the voice it is worn by
+    pick(AUSTRALIAN);
+    expect(useSpeech.getState().accent).toBe(AUSTRALIAN);
+    expect(shown()).toBe("Australian");
+    pick(CALIFORNIA);
+    expect(shown()).toBe("California");
+    pick("default");
+    expect(useSpeech.getState().accent).toBe(DEFAULT_ACCENT);
 
     // on every voice: the reading goes on and off without touching it, and the menu names both
     for (const [id, label] of [["male1", "California · Male 1"], ["female1", "California · Female 1"], ["child1", "California · Child 1"], ["default", "California"]] as const) {

@@ -838,6 +838,11 @@ for (const slowAt of ["48000", "any", "48000-gesture"]) {
   if (await voice.inputValue() !== "female1" || await offered()) errors.push("[speech] the Voice menu says California for Mandarin text");
   await box.fill("My bag is in the van.");
   if (await voice.inputValue() !== "en-california") errors.push("[speech] plain English text lost California");
+  // every accent is offered for English words, each with its own name
+  for (const [value, label] of [["en-australian", "Australian"], ["en-california", "California"]] as const) {
+    const option = voice.locator(`option[value=${value}]`);
+    if (await option.isDisabled()) errors.push(`[speech] the Voice menu does not offer ${label} for English`);
+  }
   await radio("Sing").click();
   if (await voice.inputValue() !== "female1") errors.push("[speech] picking California changed Sing's voice");
   await radio("Speak").click();
