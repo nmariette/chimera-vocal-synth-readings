@@ -25,7 +25,8 @@ use chimera::phonetics::songs::{DEMO_SONGS, DemoSong};
 use chimera::phonetics::mandarin::{MandarinLexicon, is_han};
 use chimera::phonetics::syllables::{Lang, lyrics_in, lyrics_to_syllables};
 use chimera::phonetics::spanish::{Dialect, NEUTRO, SpanishG2P};
-use chimera::phonetics::{california, finnish};
+use chimera::phonetics::finnish;
+use chimera::phonetics::accent::{Accent, ORIGINAL, SpeechRequest, read_with};
 use chimera::phonetics::turkish;
 use chimera::phonetics::{Intonation, Phrase, Plan, Syllable};
 use chimera::voice::human_voice::{HumanVoice, SCOPE_POINTS, SourcePatch, VoiceTelemetry};
@@ -216,6 +217,22 @@ pub fn say(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String
     say_phrases(&g.to_phrases(text), body_name, true, Lang::En)
 }
 
+/// `text` said with `accent`: `en-original` says exactly what [`say`] says, `en-california` what
+/// `california::read` said. Both are the same planner the rest of the CLI uses.
+fn say_accent(g: &EnglishG2P, text: &str, body_name: &str, accent: Accent) -> Result<Spoken, String> {
+    let req = SpeechRequest::new(text, text_options(body_name, true, Lang::En)?);
+    let (_, phrases, plan) = read_with(accent.id(), &req, g).map_err(|e| e.to_string())?;
+    speak_plan(&phrases, body_name, plan)
+}
+
+/// [`say_accent`] with an accent named on the command line, or the default one.
+fn accent_of(name: &str) -> Result<Accent, String> {
+    Accent::from_id(name).ok_or_else(|| {
+        let have: Vec<&str> = Accent::ALL.iter().map(|a| a.id()).collect();
+        format!("unknown accent {name:?}, choose {}", have.join(", "))
+    })
+}
+
 fn text_options(body_name: &str, english_speech: bool, lang: Lang) -> Result<PlanOptions, String> {
     Ok(PlanOptions {
         body: body_mix(body_name)?,
@@ -225,11 +242,6 @@ fn text_options(body_name: &str, english_speech: bool, lang: Lang) -> Result<Pla
         lang,
         ..Default::default()
     })
-}
-
-fn say_california(g: &EnglishG2P, text: &str, body_name: &str) -> Result<Spoken, String> {
-    let (phrases, plan) = california::read(g, text, &text_options(body_name, true, Lang::En)?);
-    speak_plan(&phrases, body_name, plan)
 }
 
 /// Say phrases from any G2P the way `render text` does (see [`say`]).
@@ -272,23 +284,25 @@ fn speak_plan(phrases: &[Phrase], body_name: &str, plan: Plan) -> Result<Spoken,
 }
 
 #[derive(Debug, PartialEq)]
-struct Reading<'a> {
+struct TextArgs<'a> {
     name: &'a str,
     text: &'a str,
     body_name: &'a str,
-    california: bool,
+    accent: Accent,
 }
 
-fn reading(a: &[String]) -> Result<Reading<'_>, String> {
+fn text_args(a: &[String]) -> Result<TextArgs<'_>, String> {
     let mut args = a.iter();
     let mut positional = Vec::new();
-    let mut dialect = None;
+    let mut named = None;
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--dialect" if dialect.is_none() => {
-                dialect = Some(args.next().ok_or("--dialect needs original or california")?.as_str());
+            // `--dialect` is what the option was called while the accent was a boolean; both name an
+            // accent, and `original`/`california` still resolve to their ids
+            "--accent" | "--dialect" if named.is_none() => {
+                named = Some(args.next().ok_or("--accent needs an accent id (en-original, en-california)")?.as_str());
             }
-            "--dialect" => return Err("give --dialect only once".into()),
+            "--accent" | "--dialect" => return Err("give --accent (or its old name --dialect) once".into()),
             // a mistyped option (or one given as --name=value) is an error; text that merely starts
             // with "--" ("--Wait, can you hear me?") is still the text, as it was before the option existed
             flag if flag.len() > 2 && flag.starts_with("--") && flag[2..].split('=').next().is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')) => {
@@ -301,21 +315,18 @@ fn reading(a: &[String]) -> Result<Reading<'_>, String> {
     let name = positional.first().copied().unwrap_or("out/text");
     let text = positional.get(1).copied().unwrap_or("Hello world.");
     let body_name = positional.get(2).copied().unwrap_or("male");
-    let california = match dialect.unwrap_or("original") {
-        "original" => false,
-        "california" => true,
-        d => return Err(format!("unknown dialect {d:?}, choose original or california")),
-    };
-    Ok(Reading { name, text, body_name, california })
+    let accent = accent_of(named.unwrap_or(ORIGINAL))?;
+    Ok(TextArgs { name, text, body_name, accent })
 }
 
-/// English text through G2P and the phrase planner.
+/// English text through its accent: `en-original` (the default) or `en-california`.
+/// `render text <out> ["Hello world."] [body] [--accent en-california]`; `--dialect` is the old
+/// name of the option, and `original`/`california` the old values.
 pub fn text(ctx: &Ctx, a: &[String]) -> Result<(), String> {
-    let Reading { name, text, body_name, california } = reading(a)?;
-    let render = if california { say_california } else { say };
+    let TextArgs { name, text, body_name, accent } = text_args(a)?;
     let g = g2p()?;
     let t = Instant::now();
-    let s = render(&g, text, body_name)?;
+    let s = say_accent(&g, text, body_name, accent)?;
     let ms = ms_since(t);
     println!("{}", s.shown);
     let file = wav_name(name);
@@ -1135,22 +1146,41 @@ mod spanish_cli_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chimera::phonetics::accent::CALIFORNIA;
 
     #[test]
     fn text_style_is_explicit_and_mistakes_are_errors() {
         let args = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
-        let plain = Reading { name: "out/text", text: "Hello world.", body_name: "male", california: false };
-        assert_eq!(reading(&[]).unwrap(), plain);
-        assert_eq!(reading(&args("--dialect original")).unwrap(), plain);
-        let ca = Reading { name: "out/read", text: "Hello.", body_name: "female", california: true };
-        assert_eq!(reading(&args("--dialect california out/read Hello. female")).unwrap(), ca);
-        assert_eq!(reading(&args("out/read Hello. female --dialect california")).unwrap(), ca);
-        for bad in ["--dialect", "--dialect typo", "--unknown", "--dialet california", "--dialect=california", "--dialect california --dialect original"] {
-            assert!(reading(&args(bad)).is_err(), "{bad}");
+        let plain = TextArgs { name: "out/text", text: "Hello world.", body_name: "male", accent: Accent::Original };
+        assert_eq!(text_args(&[]).unwrap(), plain);
+        assert_eq!(text_args(&args("--accent en-original")).unwrap(), plain);
+        let ca = TextArgs { name: "out/read", text: "Hello.", body_name: "female", accent: Accent::California };
+        // the id, and the names the option and its values had: a script from before still reads
+        for ok in [
+            "--accent en-california out/read Hello. female",
+            "--accent california out/read Hello. female",
+            "--dialect california out/read Hello. female",
+            "out/read Hello. female --dialect california",
+        ] {
+            assert_eq!(text_args(&args(ok)).unwrap(), ca, "{ok}");
         }
+        for bad in [
+            "--dialect",
+            "--accent",
+            "--dialect typo",
+            "--unknown",
+            "--dialet california",
+            "--dialect=california",
+            "--accent en-california --dialect en-california",
+        ] {
+            assert!(text_args(&args(bad)).is_err(), "{bad}");
+        }
+        // an unknown accent says what this build has, from the enum itself
+        let e = text_args(&args("--accent typo")).unwrap_err();
+        assert!(e.contains(ORIGINAL) && e.contains(CALIFORNIA) && e.contains("choose"), "{e}");
         // one argv element, as a shell passes quoted text
         let quoted = ["out/take", "--Wait, can you hear me?", "female"].map(str::to_string);
-        assert_eq!(reading(&quoted).unwrap().text, "--Wait, can you hear me?");
+        assert_eq!(text_args(&quoted).unwrap().text, "--Wait, can you hear me?");
     }
 
     #[test]
