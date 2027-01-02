@@ -3,10 +3,10 @@
 //! untouched by the selection; an accent only chooses which text→plan code runs.
 
 use chimera::phonetics::{Phrase, Plan};
-use chimera::phonetics::accent::{Accent, CALIFORNIA, ORIGINAL, SpeechRequest, read_with};
+use chimera::phonetics::accent::{Accent, AUSTRALIAN, CALIFORNIA, ORIGINAL, SpeechRequest, read_with};
 use chimera::phonetics::california;
 use chimera::phonetics::english::EnglishG2P;
-use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
+use chimera::phonetics::planner::{PhraseInput, PlanOptions, expand, plan_phrases};
 use chimera::phonetics::syllables::Lang;
 use std::io::Read;
 use std::sync::OnceLock;
@@ -56,13 +56,17 @@ fn original_path(text: &str) -> (Vec<Phrase>, Plan) {
 #[test]
 fn the_enum_lists_the_default_accent_first_and_names_its_language() {
     assert_eq!(Accent::default(), Accent::Original);
-    assert_eq!(Accent::ALL, &[Accent::Original, Accent::California], "both accents are compiled in");
+    assert_eq!(Accent::ALL, &[Accent::Original, Accent::California, Accent::Australian], "every accent is compiled in");
     assert_eq!(Accent::Original.id(), ORIGINAL);
     assert_eq!(Accent::California.id(), CALIFORNIA);
     assert_eq!(Accent::Original.label(), "Original");
     assert_eq!(Accent::California.label(), "California");
     assert_eq!(Accent::California.note(), "American accent");
     assert_eq!(Accent::California.language(), Lang::En);
+    assert_eq!(Accent::Australian.id(), AUSTRALIAN);
+    assert_eq!(Accent::Australian.label(), "Australian");
+    assert_eq!(Accent::Australian.language(), Lang::En);
+    assert_eq!(Accent::from_id("australian"), Some(Accent::Australian));
     assert_eq!(Accent::from_id("original"), Some(Accent::Original));
     assert_eq!(Accent::from_id("en-newjersey"), None);
 }
@@ -91,6 +95,80 @@ fn the_california_accent_says_exactly_what_california_read_said() {
         assert_eq!(phrases, want_phrases, "{text}");
         assert!(same_plan(&plan, &want_plan), "{text}: the selection moved the plan");
     }
+}
+
+/// The phones of one word, as the accent said them.
+fn phones(phrases: &[Phrase]) -> String {
+    phrases.iter().flat_map(|p| p.segments.iter()).map(|s| s.ipa.as_str()).collect()
+}
+
+#[test]
+fn the_australian_accent_says_its_segmental_rules() {
+    // one word per rule (docs/australian.md has the listening examples)
+    for (word, want) in [
+        // the short vowels: DRESS raised, STRUT opened, LOT rounded and raised
+        ("dress", "dɹes"),
+        ("strut", "stɹat"),
+        ("lot", "lɔt"),
+        // THOUGHT/FORCE raised, GOOSE centralised, FLEECE diphthongised when stressed
+        ("walk", "wok"),
+        ("blue", "blʉ"),
+        ("see", "sɪi"),
+        // "happy" is unstressed: it keeps [i]
+        ("happy", "hæpi"),
+        // the wide closing diphthongs
+        ("day", "dæɪ"),
+        ("my", "mɑe"),
+        ("choice", "tʃoɪs"),
+        ("go", "gəʉ"),
+        ("house", "hæɔs"),
+        // NURSE is a long schwa, and no /r/ colours it
+        ("nurse", "nəs"),
+        // non-rhoticity: a coda /r/ is said in its vowel, a linking /r/ is said
+        ("car", "ka"),
+        ("near", "nɪə"),
+        ("square", "skweə"),
+        ("cure", "kjʊə"),
+        ("far away", "faɹəwæɪ"),
+    ] {
+        let req = SpeechRequest::new(word, options());
+        let (chosen, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
+        assert_eq!(chosen, Accent::Australian);
+        assert_eq!(phones(&phrases), want, "{word}");
+    }
+    // NURSE is long: the shared table gives a schwa 120 ms and an r-coloured NURSE 180 ms
+    let req = SpeechRequest::new("nurse", options());
+    let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect("nurse");
+    assert_eq!(phrases[0].segments[1].length, Some(1.5), "the schwa it becomes keeps NURSE's length");
+}
+
+#[test]
+fn the_australian_accent_plans_every_phone_it_says() {
+    for text in TEXTS {
+        let req = SpeechRequest::new(text, options());
+        let (_, phrases, plan) = read_with(AUSTRALIAN, &req, g2p()).expect(text);
+        // nothing fell through to an unknown phone (the planner marks those "?")
+        assert!(plan.segments.iter().all(|s| s.kind != "?"), "{text}: an unknown phone in the plan");
+        assert!(plan.segments.windows(2).all(|w| w[0].t1 <= w[1].t0), "{text}");
+        assert!(plan.segments.iter().all(|s| s.t0 <= s.t1), "{text}");
+        assert!(plan.end.is_finite() && plan.end > 0.0, "{text}");
+        // one planned segment per expanded phone, and every word still ends a word
+        let phones: usize = phrases.iter().flat_map(|p| p.segments.iter()).map(|s| expand(&s.ipa).map_or(1, <[_]>::len)).sum();
+        assert_eq!(plan.segments.len(), phones, "{text}");
+        assert_eq!(phrases.iter().map(|p| p.words.len()).collect::<Vec<_>>(), g2p().to_phrases(text).iter().map(|p| p.words.len()).collect::<Vec<_>>(), "{text}: the words are the same");
+        assert!(plan.gestures.iter().any(|g| g.label_str() == "breath"), "{text}: no breath group");
+    }
+}
+
+#[test]
+fn the_australian_accent_is_not_the_original_one() {
+    let text = "I left my new blue shoes by the pool.";
+    let read = |id: &str| {
+        let req = SpeechRequest::new(text, options());
+        read_with(id, &req, g2p()).expect(id).1
+    };
+    assert_eq!(read(ORIGINAL).iter().map(|p| p.words.clone()).collect::<Vec<_>>(), read(AUSTRALIAN).iter().map(|p| p.words.clone()).collect::<Vec<_>>());
+    assert_ne!(phones(&read(ORIGINAL)), phones(&read(AUSTRALIAN)), "the accent says different phones");
 }
 
 #[test]

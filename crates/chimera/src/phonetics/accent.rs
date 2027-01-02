@@ -4,7 +4,7 @@
 //! [`Accent::language`] is the language it reads. The engine only ever sees the [`Plan`] an accent
 //! returns.
 //!
-//! This is an enum and a `match`, not a trait and a registry: three accents don't need dynamic
+//! This is an enum and a `match`, not a trait and a registry: a handful of accents don't need dynamic
 //! dispatch, and with no Cargo feature gating them every accent is compiled in. Adding one is a
 //! variant, its `match` arm in [`Accent::read`], an id, a label and (if it differs) a language.
 //!
@@ -13,6 +13,8 @@
 //! - [`Accent::California`] is the conversational Southern California accent in
 //!   [`california`](super::california), which keeps the same dictionary and phoneme inventory and
 //!   adds its own connected speech, rhythm, vowels, consonants and prosody.
+//! - [`Accent::Australian`] is General Australian English, stage 1: the segmental rules in
+//!   [`australian`](super::australian) over the English reader's phones (no rhythm or melody yet).
 //!
 //! The selection travels as [`Accent::id`]: a URL, a plugin project, the wasm call and the CLI say
 //! `en-california`, and the spellings from before the ids (`california`, `original`) are aliases for
@@ -34,6 +36,8 @@ use serde::{Deserialize, Serialize};
 pub const ORIGINAL: &str = "en-original";
 /// The California English accent's id.
 pub const CALIFORNIA: &str = "en-california";
+/// The Australian English accent's id.
+pub const AUSTRALIAN: &str = "en-australian";
 
 /// The accent an id names. The old spellings are kept as aliases, so a saved project, a URL or a
 /// script written for the `california: true` / `--dialect california` days still names its accent.
@@ -42,6 +46,7 @@ pub fn canonical_id(id: &str) -> &str {
     match id {
         "original" => ORIGINAL,
         "california" => CALIFORNIA,
+        "australian" => AUSTRALIAN,
         other => other,
     }
 }
@@ -55,12 +60,15 @@ pub enum Accent {
     /// Conversational California English: keeps the same dictionary and lexically-stressed phones
     /// and adds its own connected speech, rhythm, vowels, consonants and prosody.
     California,
+    /// General Australian English, stage 1: the dictionary's phones said with Australian vowel
+    /// qualities and non-rhoticity. Segmental only; its rhythm and melody come next.
+    Australian,
 }
 
 impl Accent {
     /// Every accent this build has, the default first: what the Voice menu lists and the CLI
     /// accepts.
-    pub const ALL: &[Accent] = &[Accent::Original, Accent::California];
+    pub const ALL: &[Accent] = &[Accent::Original, Accent::California, Accent::Australian];
 
     /// Stable id for UI state, a URL, a plugin project and the CLI (`en-original`,
     /// `en-california`).
@@ -68,6 +76,7 @@ impl Accent {
         match self {
             Accent::Original => ORIGINAL,
             Accent::California => CALIFORNIA,
+            Accent::Australian => AUSTRALIAN,
         }
     }
 
@@ -76,6 +85,7 @@ impl Accent {
         match self {
             Accent::Original => "Original",
             Accent::California => "California",
+            Accent::Australian => "Australian",
         }
     }
 
@@ -84,6 +94,7 @@ impl Accent {
         match self {
             Accent::Original => "",
             Accent::California => "American accent",
+            Accent::Australian => "Australian accent",
         }
     }
 
@@ -98,6 +109,7 @@ impl Accent {
         match canonical_id(id) {
             ORIGINAL => Some(Accent::Original),
             CALIFORNIA => Some(Accent::California),
+            AUSTRALIAN => Some(Accent::Australian),
             _ => None,
         }
     }
@@ -117,6 +129,7 @@ impl Accent {
                 (phrases, plan_phrases(&inputs, &req.options))
             }
             Accent::California => super::california::read(g2p, req.text, &req.options),
+            Accent::Australian => super::australian::read(g2p, req.text, &req.options),
         }
     }
 }

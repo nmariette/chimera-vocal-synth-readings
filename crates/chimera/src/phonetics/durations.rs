@@ -62,6 +62,8 @@ fn table(ipa: &str, lang: Lang) -> Option<(f64, f64)> {
         "ʊ̠" => (160.0, 60.0),
         "aʊ̠" => (240.0, 100.0),
         "u" | "u̟" | "ʉ̟" => (210.0, 70.0),
+        // Australian GOOSE (vowel_data.rs): as long as u
+        "ʉ" => (210.0, 70.0),
         // Mandarin's back u and Finnish's close back u (vowel_data.rs): as long as u
         "u̠" | "u̝" => (210.0, 70.0),
         "ʌ" | "ʌ̟" => (140.0, 60.0),
@@ -85,6 +87,16 @@ fn table(ipa: &str, lang: Lang) -> Option<(f64, f64)> {
         "y" => (155.0, 55.0),
         "ø" => (190.0, 70.0),
         "ɯ" => (135.0, 40.0),
+        // Australian English's diphthongs, as long as the English ones they replace: FLEECE as FACE
+        // and GOAT, FACE as æ is long, PRICE and CHOICE as their English counterparts, and the
+        // centring NEAR/SQUARE/CURE as long as a vowel plus its /r/
+        "ɪi" => (190.0, 70.0),
+        "æɪ" => (230.0, 90.0),
+        "ɑe" => (250.0, 150.0),
+        "oɪ" => (280.0, 150.0),
+        "əʉ" => (220.0, 80.0),
+        "æɔ" => (240.0, 100.0),
+        "ɪə" | "eə" | "ʊə" => (230.0, 120.0),
         // Finnish diphthongs (shared duration before `plan_timed` splits them 55/45 in speech);
         // `oi` was handled per language above.
         "ie" | "ʊɔ" | "yœ" | "ɑ̠i" | "ɑ̠u̝" | "ou̝" | "æ̞i" | "œi" | "u̝i" | "yi" | "æ̞y" | "œy" | "eu̝" | "iu̝" | "ey" | "iy" => (230.0, 120.0),
