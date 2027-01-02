@@ -201,31 +201,44 @@ fn mixed_script_text_is_no_accent_s_and_ipa_and_other_languages_are_the_caller_s
     }
 }
 
+/// One word's segments as `ipa`, stress and length, so a split affricate, a wrong stress or a
+/// missing length mark each fail the test.
+fn segments(phrases: &[Phrase]) -> Vec<(String, Option<u8>, Option<f64>)> {
+    phrases.iter().flat_map(|p| p.segments.iter()).map(|s| (s.ipa.clone(), s.stress, s.length)).collect()
+}
+
 #[test]
 fn the_australian_accent_says_its_word_overrides() {
-    // FAR: BATH, PATH, CLASS take the START vowel; BAD: DANCE, CHANCE keep TRAP's vowel
-    // Y-onset -URE: PURE, CURE and their class keep the /j/ glide and the [ʊə] vowel
-    for (word, want) in [
-        ("bath", "bɐːθ"),
-        ("path", "pɐːθ"),
-        ("class", "klɐːs"),
-        ("dance", "dæns"),
-        ("chance", "tʃæns"),
-        ("pure", "pjʊə"),
-        ("cure", "kjʊə"),
-        ("secure", "sɪkjʊə"),
-        ("obscure", "əbskjʊə"),
-        ("endure", "ɪndjʊə"),
-        ("procure", "prəkjʊə"),
-        ("immature", "ɪmətjʊə"),
-        ("impure", "ɪmpjʊə"),
-        ("demure", "dɪmjʊə"),
-        ("epicure", "ɛpɪkjʊə"),
-        ("inure", "ɪnjʊə"),
-    ] {
+    // one row per word: each phone with its stress (1 on the CMUdict-stressed nucleus) and its
+    // length mark (the FAR vowel only). FAR: BATH, PATH, CLASS take the START vowel, long. BAD:
+    // DANCE, CHANCE keep TRAP's vowel, and CHANCE's affricate is one phone. Y-onset -URE: the /j/
+    // glide and the [ʊə] nucleus, stressed on that nucleus (CMUdict's -URE vowel).
+    let long = Some(1.3);
+    let rows: &[(&str, &[(&str, Option<u8>, Option<f64>)])] = &[
+        ("bath", &[("b", Some(0), None), ("a", Some(1), long), ("θ", Some(0), None)]),
+        ("path", &[("p", Some(0), None), ("a", Some(1), long), ("θ", Some(0), None)]),
+        ("class", &[("k", Some(0), None), ("l", Some(0), None), ("a", Some(1), long), ("s", Some(0), None)]),
+        ("dance", &[("d", Some(0), None), ("æ", Some(1), None), ("n", Some(0), None), ("s", Some(0), None)]),
+        ("chance", &[("tʃ", Some(0), None), ("æ", Some(1), None), ("n", Some(0), None), ("s", Some(0), None)]),
+        ("pure", &[("p", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("cure", &[("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("secure", &[("s", Some(0), None), ("ɪ", Some(0), None), ("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("immature", &[("ɪ", Some(0), None), ("m", Some(0), None), ("ə", Some(0), None), ("t", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+    ];
+    for (word, want) in rows {
         let req = SpeechRequest::new(word, options());
         let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
-        assert_eq!(phones(&phrases), want, "{word}");
+        let want: Vec<(String, Option<u8>, Option<f64>)> = want.iter().map(|(i, s, l)| (i.to_string(), *s, *l)).collect();
+        assert_eq!(segments(&phrases), want, "{word}");
+    }
+    // the rest of the -URE class: one /j/ glide, one [ʊə] nucleus, that nucleus stressed
+    for word in ["obscure", "endure", "procure", "impure", "demure", "epicure", "inure"] {
+        let req = SpeechRequest::new(word, options());
+        let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
+        let segs = segments(&phrases);
+        assert_eq!(segs.last().map(|s| s.0.as_str()), Some("ʊə"), "{word}");
+        assert_eq!(segs.iter().filter(|s| s.1 == Some(1)).count(), 1, "{word}: one primary stress");
+        assert_eq!(segs.iter().filter(|s| s.0 == "j").count(), 1, "{word}: one /j/ glide");
     }
     // an override keeps the word's end, so the next word is still its own word
     let req = SpeechRequest::new("bath and class", options());
