@@ -4,6 +4,7 @@ use chimera::engine::Engine;
 use chimera::control::beat_player::BeatPlayer;
 use chimera::phonetics::Syllable;
 use chimera::phonetics::beatbox::{BEAT_SOUNDS, BeatStep, parse_beat};
+use chimera::phonetics::accent::Accent;
 use chimera::phonetics::syllables::lyrics_to_syllables;
 use chimera_plugin::core::{BEAT_LATENCY, BeatSettings, Core, DEFAULT_LYRICS, Event, Mode, NOT_SPEAKING, Prepared, SAYING_PAD, Settings, Shared, Transport, UiNote, VoiceParams, drum_pad};
 use chimera_plugin::{ChimeraParams, g2p};
@@ -1115,12 +1116,17 @@ fn settings_from_before_speak_still_load() {
     assert_eq!((s.lyrics.as_str(), s.mode, s.start_syllable), ("la", Mode::Play, 2));
     assert_eq!(s.speech, SpeechSettings::default());
     let prior: SpeechSettings = serde_json::from_str(r#"{"text":"Old words","ipa":false,"rate":1.25,"startLine":0}"#).unwrap();
-    assert!(!prior.california);
+    assert_eq!(prior.accent, Accent::default(), "a project with no accent keeps the default one");
+    // before the ids the accent was a boolean: it names the same accent, and the id wins over it
+    let was: SpeechSettings = serde_json::from_str(r#"{"text":"Old words","california":true}"#).unwrap();
+    assert_eq!(was.accent, Accent::California);
+    let both: SpeechSettings = serde_json::from_str(r#"{"text":"Old words","california":true,"accent":"en-original"}"#).unwrap();
+    assert_eq!(both.accent, Accent::default());
     let ipa = SpeechSettings { ipa: true, text: "ˈɑpɑ".into(), ..prior };
     let old = plan_lines(&ipa, BodyMix::MALE, g2p());
-    let ca = plan_lines(&SpeechSettings { california: true, ..ipa }, BodyMix::MALE, g2p());
-    assert_eq!(serde_json::to_vec(&old).unwrap(), serde_json::to_vec(&ca).unwrap(), "the voice switch leaves IPA alone");
-    let edited = Settings { mode: Mode::Speak, speech: SpeechSettings { text: "Two\nlines".into(), ipa: true, california: true, rate: 1.5, start_line: 1 }, ..s };
+    let ca = plan_lines(&SpeechSettings { accent: Accent::California, ..ipa }, BodyMix::MALE, g2p());
+    assert_eq!(serde_json::to_vec(&old).unwrap(), serde_json::to_vec(&ca).unwrap(), "the accent switch leaves IPA alone");
+    let edited = Settings { mode: Mode::Speak, speech: SpeechSettings { text: "Two\nlines".into(), ipa: true, accent: Accent::California, rate: 1.5, start_line: 1 }, ..s };
     let back: Settings = serde_json::from_str(&serde_json::to_string(&edited).unwrap()).unwrap();
     assert_eq!(back, edited);
 }
@@ -3193,7 +3199,7 @@ fn a_california_line_after_a_pause_sounds_as_one_that_ran_on() {
     // folds' cycle and each new cycle's stroke run on while the voice sleeps, so after the onset
     // (whose breath noise starts afresh, as after a pause of another length) the woken line keeps
     // the level and pitch of one that ran on
-    let speech = SpeechSettings { california: true, ..Default::default() };
+    let speech = SpeechSettings { accent: Accent::California, ..Default::default() };
     let speak = Settings { mode: Mode::Speak, speech, ..Default::default() };
     let p = VoiceParams::default();
     let (ratios, slept, ran) = note_after_a_pause(&speak, p.vibrato, p.vibrato_rate, 70.0);

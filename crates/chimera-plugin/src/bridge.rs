@@ -12,6 +12,7 @@ use chimera::control::beat_player::BeatPlayer;
 use chimera::control::score::Label;
 use chimera::engine::{Engine, default_f0};
 use chimera::phonetics::beatbox::BeatStep;
+use chimera::phonetics::accent::Accent;
 use chimera::phonetics::syllables::lyrics_to_syllables;
 use chimera::voice::human_voice::{SourcePatch, TELE_LABELS};
 use nih_plug::params::internals::ParamPtr;
@@ -154,7 +155,9 @@ enum Command {
     ParamEnd { id: String },
     Grip { action: GripAction },
     Edit { action: EditAction },
-    Speech { text: Option<String>, ipa: Option<bool>, california: Option<bool>, rate: Option<f64> },
+    /// the accent is an id (`en-original`, `en-california`); `california` is what the page sent
+    /// before the ids and still names the one other accent there was
+    Speech { text: Option<String>, ipa: Option<bool>, accent: Option<Accent>, california: Option<bool>, rate: Option<f64> },
     SpeechCursor { index: usize },
     /// say the next line
     Speak,
@@ -441,7 +444,7 @@ impl Bridge {
                 shared.edit(|p| p.source.merge(&values));
             }
             Command::Hold { on } => shared.edit(|p| p.hold = Some(on)),
-            Command::Speech { text, ipa, california, rate } => {
+            Command::Speech { text, ipa, accent, california, rate } => {
                 // New words restart. A different voice or rate keeps the current line.
                 let reset = text.is_some() || ipa.is_some();
                 let (speech, body) = {
@@ -452,8 +455,10 @@ impl Bridge {
                     if let Some(i) = ipa {
                         s.speech.ipa = i;
                     }
-                    if let Some(c) = california {
-                        s.speech.california = c;
+                    if let Some(a) = accent {
+                        s.speech.accent = a;
+                    } else if let Some(c) = california {
+                        s.speech.accent = if c { Accent::California } else { Accent::default() };
                     }
                     if let Some(r) = rate {
                         s.speech.rate = r.clamp(0.25, 3.0);
