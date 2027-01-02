@@ -620,6 +620,34 @@ fn syllables_flag_scan_skips_the_lyrics_argument() {
     assert_eq!(en_trailing, en_plain);
 }
 
+#[test]
+fn dialect_california_is_the_old_name_of_accent_en_california() {
+    // the old option and the new one write the same sound, byte for byte
+    let old = tmp("dialect-california");
+    let new = tmp("accent-en-california");
+    let line = "I left my new blue shoes by the pool.";
+    let stdout_old = chimera(&["render", "text", &old, line, "female", "--dialect", "california"]);
+    let stdout_new = chimera(&["render", "text", &new, line, "female", "--accent", "en-california"]);
+    let california = std::fs::read(format!("{old}.wav")).unwrap();
+    assert_eq!(
+        california,
+        std::fs::read(format!("{new}.wav")).unwrap(),
+        "--dialect california must say what --accent en-california says\n{stdout_old}\n{stdout_new}"
+    );
+    // the old name of the default accent: --dialect original is en-original, and the default is
+    // en-original. California must differ from the default, so a flag that is ignored fails here
+    let default = tmp("default-accent");
+    chimera(&["render", "text", &default, line, "female"]);
+    let orig = tmp("dialect-original");
+    chimera(&["render", "text", &orig, line, "female", "--dialect", "original"]);
+    let orig_new = tmp("accent-en-original");
+    chimera(&["render", "text", &orig_new, line, "female", "--accent", "en-original"]);
+    let default = std::fs::read(format!("{default}.wav")).unwrap();
+    assert_ne!(california, default, "en-california must say something the default does not");
+    assert_eq!(std::fs::read(format!("{orig}.wav")).unwrap(), default, "--dialect original is the default accent");
+    assert_eq!(std::fs::read(format!("{orig_new}.wav")).unwrap(), default, "--accent en-original is the default accent");
+}
+
 /// `chimera` must speak without its checkout: the dictionaries used to be read from the path it was
 /// compiled at. Running a copied binary can't show that here, because that path still exists.
 #[test]

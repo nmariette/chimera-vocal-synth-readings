@@ -85,10 +85,151 @@ fn is_english_vowel(ipa: &str) -> bool {
 pub fn read(g: &EnglishG2P, text: &str, options: &PlanOptions) -> (Vec<Phrase>, Plan) {
     let mut phrases = g.to_phrases(text);
     for phrase in &mut phrases {
+        // the rules first, then the word overrides: an override is the final form of its word, so
+        // the DRESS and schwa rules must not rewrite its vowels (epicure's ɛ is not DRESS)
         say(&mut phrase.segments);
+        overrides(&mut phrase.segments, &phrase.words);
     }
     let inputs: Vec<PhraseInput> = phrases.iter().map(PhraseInput::from).collect();
     (phrases, plan_phrases(&inputs, options))
+}
+
+/// Words whose vowel is a whole-word decision, not a phone rule. CMUdict gives BATH, PATH, CLASS and
+/// DANCE, CHANCE the same `AE` as TRAP, so no phone rule can tell them apart; these are lexical.
+/// Each entry is the word and the phones that replace its segments (CMUdict-style ARPAbet, the same
+/// stress-free IPA the rules produce). The table is mirrored in `rules/word-overrides.tsv` in the
+/// lexicon repo, where every entry is checked against CMUdict.
+///
+/// Maintainer decisions, 2027-01-02, with regional variation noted in the lexicon repo:
+/// - BATH, PATH, CLASS take the START vowel (FAR), said as the engine's START phone [a] made long
+///   with `ː` (see `LONG`). The variant that keeps TRAP's vowel is not applied.
+/// - DANCE, CHANCE keep TRAP's vowel (BAD). This is the rule file's default, listed so it is explicit.
+/// - The Y-onset -URE words (PURE, CURE, SECURE …) are said with the /j/ glide and the [ʊə] vowel,
+///   which is one nucleus, as the reader and `RHOTIC` write it.
+///
+/// The stress is not in the table: it goes on the nucleus the word's CMUdict stress falls on (see
+/// `overrides`).
+const WORD_OVERRIDES: &[(&str, &str)] = &[
+    // FAR: the START vowel, as in "farce" [faːs]
+    ("bath", "baːθ"),
+    ("path", "paːθ"),
+    ("class", "klaːs"),
+    // BAD: TRAP's vowel, the default. Listed so a future change is visible.
+    ("dance", "dæns"),
+    ("chance", "tʃæns"),
+    // Y-onset -URE: the /j/ glide then [ʊə]. Same list as rules/word-overrides.tsv.
+    ("pure", "pjʊə"),
+    ("cure", "kjʊə"),
+    ("secure", "sɪkjʊə"),
+    ("obscure", "əbskjʊə"),
+    ("endure", "ɪndjʊə"),
+    ("procure", "prəkjʊə"),
+    ("immature", "ɪmətjʊə"),
+    ("impure", "ɪmpjʊə"),
+    ("demure", "dɪmjʊə"),
+    ("epicure", "ɛpɪkjʊə"),
+    ("inure", "ɪnjʊə"),
+];
+
+/// How much longer a vowel written with `ː` is than the rules give it. The override's FAR vowel is
+/// the engine's START [a], which is short as written; this makes it the long "ar" of "farce".
+const LONG: f64 = 1.3;
+
+/// Two-character phones the overrides write as one segment, as the reader does: the affricates, and
+/// the centring nucleus [ʊə].
+const JOINED: &[&str] = &["tʃ", "dʒ", "ʊə"];
+
+/// Replace the segments of a listed word with its override phones. Word boundaries stay where the
+/// reader put them: the override's last segment takes the word's `word_end`, so the rest of the
+/// phrase is planned as before. `words` are the phrase's word spellings, one per word end.
+fn overrides(segments: &mut Vec<Segment>, words: &[String]) {
+    // walk the word ends: segments up to each `word_end` make one word
+    let mut starts = vec![0usize];
+    for (i, s) in segments.iter().enumerate() {
+        if s.word_end == Some(true) && i + 1 < segments.len() {
+            starts.push(i + 1);
+        }
+    }
+    if starts.len() != words.len() {
+        return; // the word ends and the spellings do not line up: leave the phrase alone
+    }
+    // work back to front so earlier indices stay valid
+    for w in (0..words.len()).rev() {
+        let start = starts[w];
+        let Some((_, want)) = WORD_OVERRIDES.iter().find(|(spelling, _)| *spelling == words[w].as_str()) else { continue };
+        let end = if w + 1 < starts.len() { starts[w + 1] } else { segments.len() };
+        let word_end = segments[end - 1].word_end;
+        // the word's primary stress, as the index of its nucleus (CMUdict's stressed vowel is the
+        // same vowel in the reader's phones and in the override: one nucleus per CMUdict vowel)
+        let stressed = segments[start..end].iter().filter(|s| is_nucleus(&s.ipa)).position(|s| s.stress == Some(1));
+        let mut new: Vec<Segment> = expand_override(want, stressed);
+        if let Some(last) = new.last_mut() {
+            last.word_end = word_end;
+        }
+        segments.splice(start..end, new);
+    }
+}
+
+/// Whether a symbol is a vowel for stress placement: the Australian vowel set the rules write.
+fn is_vowel(ipa: &str) -> bool {
+    matches!(ipa, "ɪ" | "ʊ" | "ə" | "ɛ" | "e" | "æ" | "ɐ" | "ɔ" | "o" | "i" | "u" | "ʉ" | "ɜ" | "a" | "ɑ")
+}
+
+/// Whether a phone is a syllable nucleus: a vowel, or one of the accent's diphthongs and centring
+/// vowels, which the rules write as one segment each.
+fn is_nucleus(ipa: &str) -> bool {
+    is_vowel(ipa) || matches!(ipa, "ʊə" | "ɪə" | "eə" | "ɪi" | "æɪ" | "ɑe" | "oɪ" | "əʉ" | "æɔ")
+}
+
+/// One phone of an override string, and whether a length mark `ː` followed it.
+struct Phone {
+    ipa: String,
+    long: bool,
+}
+
+/// The phones of an override string: a joined phone ([`JOINED`]) is one phone, and `ː` makes the
+/// phone before it long.
+fn phones_of(ipa: &str) -> Vec<Phone> {
+    let mut out: Vec<Phone> = Vec::new();
+    let mut rest = ipa;
+    while let Some(c) = rest.chars().next() {
+        if let Some(joined) = JOINED.iter().find(|j| rest.starts_with(**j)) {
+            out.push(Phone { ipa: joined.to_string(), long: false });
+            rest = &rest[joined.len()..];
+        } else {
+            rest = &rest[c.len_utf8()..];
+            if c == 'ː' {
+                if let Some(last) = out.last_mut() {
+                    last.long = true;
+                }
+            } else {
+                out.push(Phone { ipa: c.to_string(), long: false });
+            }
+        }
+    }
+    out
+}
+
+/// An override string as segments, one per phone. Its primary stress goes on the nucleus at index
+/// `stressed` (the last nucleus if the word has fewer); every other phone is unstressed.
+fn expand_override(ipa: &str, stressed: Option<usize>) -> Vec<Segment> {
+    let phones = phones_of(ipa);
+    let nuclei = phones.iter().filter(|p| is_nucleus(&p.ipa)).count();
+    let stressed = stressed.filter(|_| nuclei > 0).map(|s| s.min(nuclei - 1));
+    let mut nucleus = 0;
+    phones
+        .into_iter()
+        .map(|p| {
+            let stress = if is_nucleus(&p.ipa) {
+                let here = nucleus;
+                nucleus += 1;
+                Some(u8::from(stressed == Some(here)))
+            } else {
+                Some(0)
+            };
+            Segment { ipa: p.ipa, stress, length: p.long.then_some(LONG), ..Default::default() }
+        })
+        .collect()
 }
 
 /// Rewrite one phrase's phones in place. A coda /r/ is the only phone that goes: its vowel says it.

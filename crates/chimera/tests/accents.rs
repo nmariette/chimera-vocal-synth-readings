@@ -200,3 +200,58 @@ fn mixed_script_text_is_no_accent_s_and_ipa_and_other_languages_are_the_caller_s
         assert!(read_with(CALIFORNIA, &req, g2p()).is_err());
     }
 }
+
+/// One word's segments as `ipa`, stress and length, so a split affricate, a wrong stress or a
+/// missing length mark each fail the test.
+fn segments(phrases: &[Phrase]) -> Vec<(String, Option<u8>, Option<f64>)> {
+    phrases.iter().flat_map(|p| p.segments.iter()).map(|s| (s.ipa.clone(), s.stress, s.length)).collect()
+}
+
+#[test]
+fn the_australian_accent_says_its_word_overrides() {
+    // one row per word: each phone with its stress (1 on the CMUdict-stressed nucleus) and its
+    // length mark (the FAR vowel only). FAR: BATH, PATH, CLASS take the START vowel, long. BAD:
+    // DANCE, CHANCE keep TRAP's vowel, and CHANCE's affricate is one phone. Y-onset -URE: the /j/
+    // glide and the [ʊə] nucleus, stressed on that nucleus (CMUdict's -URE vowel).
+    let long = Some(1.3);
+    let rows: &[(&str, &[(&str, Option<u8>, Option<f64>)])] = &[
+        ("bath", &[("b", Some(0), None), ("a", Some(1), long), ("θ", Some(0), None)]),
+        ("path", &[("p", Some(0), None), ("a", Some(1), long), ("θ", Some(0), None)]),
+        ("class", &[("k", Some(0), None), ("l", Some(0), None), ("a", Some(1), long), ("s", Some(0), None)]),
+        ("dance", &[("d", Some(0), None), ("æ", Some(1), None), ("n", Some(0), None), ("s", Some(0), None)]),
+        ("chance", &[("tʃ", Some(0), None), ("æ", Some(1), None), ("n", Some(0), None), ("s", Some(0), None)]),
+        ("pure", &[("p", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("cure", &[("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("secure", &[("s", Some(0), None), ("ɪ", Some(0), None), ("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        ("immature", &[("ɪ", Some(0), None), ("m", Some(0), None), ("ə", Some(0), None), ("t", Some(0), None), ("j", Some(0), None), ("ʊə", Some(1), None)]),
+        // CMUdict stresses the first syllable here (EH1 … UH2 R): the stress is on ɛ, not on the -URE vowel
+        ("epicure", &[("ɛ", Some(1), None), ("p", Some(0), None), ("ɪ", Some(0), None), ("k", Some(0), None), ("j", Some(0), None), ("ʊə", Some(0), None)]),
+    ];
+    for (word, want) in rows {
+        let req = SpeechRequest::new(word, options());
+        let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
+        let want: Vec<(String, Option<u8>, Option<f64>)> = want.iter().map(|(i, s, l)| (i.to_string(), *s, *l)).collect();
+        assert_eq!(segments(&phrases), want, "{word}");
+    }
+    // the rest of the -URE class: one /j/ glide, one [ʊə] nucleus. The stress is on that nucleus,
+    // except where CMUdict stresses an earlier syllable (epicure, above)
+    for word in ["obscure", "endure", "procure", "impure", "demure", "inure"] {
+        let req = SpeechRequest::new(word, options());
+        let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
+        let segs = segments(&phrases);
+        assert_eq!(segs.last().map(|s| s.0.as_str()), Some("ʊə"), "{word}");
+        assert_eq!(segs.last().map(|s| s.1), Some(Some(1)), "{word}: the -URE nucleus is stressed");
+        assert_eq!(segs.iter().filter(|s| s.1 == Some(1)).count(), 1, "{word}: one primary stress");
+        assert_eq!(segs.iter().filter(|s| s.0 == "j").count(), 1, "{word}: one /j/ glide");
+    }
+    // an override keeps the word's end, so the next word is still its own word
+    let req = SpeechRequest::new("bath and class", options());
+    let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect("bath and class");
+    assert_eq!(phrases[0].words, vec!["bath", "and", "class"]);
+    assert_eq!(phrases[0].segments.iter().filter(|s| s.word_end == Some(true)).count(), 3, "three word ends");
+    // a word that is not listed is untouched: TRAP keeps [æ]
+    let req = SpeechRequest::new("cat", options());
+    let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect("cat");
+    assert_eq!(phones(&phrases), "kæt");
+}
+
