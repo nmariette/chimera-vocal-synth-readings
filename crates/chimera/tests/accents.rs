@@ -200,3 +200,41 @@ fn mixed_script_text_is_no_accent_s_and_ipa_and_other_languages_are_the_caller_s
         assert!(read_with(CALIFORNIA, &req, g2p()).is_err());
     }
 }
+
+#[test]
+fn the_australian_accent_says_its_word_overrides() {
+    // FAR: BATH, PATH, CLASS take the START vowel; BAD: DANCE, CHANCE keep TRAP's vowel
+    // Y-onset -URE: PURE, CURE and their class keep the /j/ glide and the [ʊə] vowel
+    for (word, want) in [
+        ("bath", "bɐːθ"),
+        ("path", "pɐːθ"),
+        ("class", "klɐːs"),
+        ("dance", "dæns"),
+        ("chance", "tʃæns"),
+        ("pure", "pjʊə"),
+        ("cure", "kjʊə"),
+        ("secure", "sɪkjʊə"),
+        ("obscure", "əbskjʊə"),
+        ("endure", "ɪndjʊə"),
+        ("procure", "prəkjʊə"),
+        ("immature", "ɪmətjʊə"),
+        ("impure", "ɪmpjʊə"),
+        ("demure", "dɪmjʊə"),
+        ("epicure", "ɛpɪkjʊə"),
+        ("inure", "ɪnjʊə"),
+    ] {
+        let req = SpeechRequest::new(word, options());
+        let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect(word);
+        assert_eq!(phones(&phrases), want, "{word}");
+    }
+    // an override keeps the word's end, so the next word is still its own word
+    let req = SpeechRequest::new("bath and class", options());
+    let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect("bath and class");
+    assert_eq!(phrases[0].words, vec!["bath", "and", "class"]);
+    assert_eq!(phrases[0].segments.iter().filter(|s| s.word_end == Some(true)).count(), 3, "three word ends");
+    // a word that is not listed is untouched: TRAP keeps [æ]
+    let req = SpeechRequest::new("cat", options());
+    let (_, phrases, _) = read_with(AUSTRALIAN, &req, g2p()).expect("cat");
+    assert_eq!(phones(&phrases), "kæt");
+}
+
