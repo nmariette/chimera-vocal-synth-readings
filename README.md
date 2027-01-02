@@ -35,7 +35,7 @@ for tests and the `chimera` CLI.
   Neutro, Rioplatense and Castellano presets. In IPA mode a notice under the box lists the symbols
   and marks the voice doesn't say (`chimera render speech` prints the same as warnings).
   For English text, pick [**California**](docs/california.md) in the Voice menu to hear a
-  connected Southern California reading instead of CHIMERA's own.
+  connected Southern California [accent](docs/accents.md) instead of CHIMERA's own.
 - **Sing**: type words and the **Sing** button sings them to a tune picked by its mood, each line
   fitted to a phrase of it (Tempo and Key on the Voice screen); **Record video** sings it again into a
   9:16 clip to share. The keys sing the same words a syllable at a time, legato or not, onto a
@@ -125,6 +125,8 @@ so renders work without the checkout (`chimera licenses` prints their notices).
 - [docs/csd-comparison.md](docs/csd-comparison.md): scoring the voice against the Children's
   Song Dataset.
 - [California English](docs/california.md) covers the listening examples, speech controls and pronunciation rules.
+- [docs/accents.md](docs/accents.md): the `Accent` enum, its ids and their old names, and how the
+  page, the URL, a plugin project and the CLI choose one.
 - [docs/speech-comparison.md](docs/speech-comparison.md): scoring the speech against real
   speakers, phone by phone (the TSP speech database).
 - [docs/russian.md](docs/russian.md): how Russian text is read, and what is approximate.

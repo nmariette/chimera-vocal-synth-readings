@@ -2,9 +2,11 @@
 
 Open **Speak**, choose **EN** and type “We could grab coffee on the way home.”
 Press **Speak**. Choose **California** in the **Voice** menu, beside Male / Female / Child, and
-play it again. It is an accent on the voice you have, a preset included.
+play it again. It is a reading on the voice you have, a preset included:
+California English is one of the [accents](accents.md) the engine carries.
 Keep the body, pitch and rate the same for a fair comparison. To open straight
-on that example, add `?voice=california` to the app URL. The shortcut starts
+on that example, add `?accent=en-california` to the app URL (`?voice=california`,
+the name it had, still works). The shortcut starts
 with the female body and waits for a click to make sound.
 
 This is one conversational Southern California reading. Speakers within
@@ -23,9 +25,9 @@ The samples used for comparison never enter the synthesizer.
 | The store's still open. I think it's still open. It's still open? | A fall, a small late rise, then a longer, larger question rise. |
 | We've been here half an hour. Can we go? | The lips have to meet for B after V. Watch the side view at a slower rate. |
 
-The browser and [plugin](plugin.md) start without the accent, and the CLI
-with `--dialect original`, the same reading. Older plugin
-projects load that way too. The shortcut opens one English preview without
+The browser and [plugin](plugin.md) start without the accent — on the default
+reading, `en-original` — and so does the CLI. Older plugin projects, which saved
+the accent as a boolean, load that way too. The shortcut opens one English preview without
 changing a saved song's language. IPA, lyrics and other languages keep their
 own pronunciation and timing, and on the website English text with Chinese characters in it is read
 by the mixed reader, as with CHIMERA's voice (the plugin and CLI read it as English).
@@ -36,8 +38,8 @@ From the repository root, these commands make two dry 48 kHz mono WAVs.
 cargo build --release -p chimera-cli
 mkdir -p out
 line="I left my new blue shoes by the pool."
-target/release/chimera render text out/original "$line" female --dialect original
-target/release/chimera render text out/california "$line" female --dialect california
+target/release/chimera render text out/original "$line" female --accent en-original
+target/release/chimera render text out/california "$line" female --accent en-california
 ```
 
 Try `male` or `child` in place of `female`. The browser supports blends too.
@@ -51,7 +53,9 @@ an English dictionary, text and speech options (`body`, `t0`, `rate`, `f0`).
 It returns the phrases **and** their plan. Use the returned pronunciations
 for highlighting. For example, *did you* can share a release and *want to*
 can lose both Ts while each word still has a time span. The web API is
-`EnglishG2P.readCalifornia`. The browser and plugin use the same Rust rules.
+`EnglishG2P.readWith("en-california", …)`, and the page, the plugin and the CLI
+reach it through the same [accent selection](accents.md); `california::read` is
+still the accent's entry point and is unchanged.
 
 1. **Before timing**, [words](../crates/chimera/src/phonetics/california/words.rs)
    joins sounds across boundaries, picks light forms and preserves lexical stress.
