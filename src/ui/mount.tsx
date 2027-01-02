@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";
 import { PRESETS } from "./body.ts";
 import { useStore } from "./store.ts";
-import { accentIdOf, useSpeech } from "./speech.ts";
+import { askedAccent, useSpeech } from "./speech.ts";
 import { engine } from "../audio/AudioEngine.ts";
 import { inPlugin } from "../audio/pluginBridge.ts";
 
@@ -13,12 +13,11 @@ export async function mount(root: HTMLElement): Promise<void> {
   else {
     // A direct listening link: ?accent=en-california, or `?voice=california`, the name it had.
     // The first press of Speak starts audio, as usual.
-    const query = new URLSearchParams(window.location.search);
-    const asked = query.get("accent") ?? (query.get("voice") === "california" ? "california" : null);
+    const asked = askedAccent(window.location.search);
     if (asked) {
       useStore.getState().setMode("speak");
       useStore.getState().setBody(PRESETS.female);
-      useSpeech.setState({ openInEnglish: true, accent: accentIdOf(asked) });
+      useSpeech.setState({ openInEnglish: true, accent: asked });
     }
   }
   // console/debug handle (used by the browser smoke test)

@@ -24,6 +24,18 @@ export const DEFAULT_ACCENT = "en-original";
 const ACCENT_ALIASES: Record<string, string> = { california: "en-california", original: "en-original" };
 export const accentIdOf = (name: string): string => ACCENT_ALIASES[name] ?? name;
 
+/**
+ * The accent a direct listening link asks for, or null. `?accent=<id>` names it; `?voice=california`
+ * is the link's old name, so that still opens the California accent, and `?voice=` with any other
+ * name is not an accent link.
+ */
+export function askedAccent(search: string): string | null {
+  const query = new URLSearchParams(search);
+  const accent = query.get("accent");
+  if (accent) return accentIdOf(accent);
+  return query.get("voice") === "california" ? accentIdOf("california") : null;
+}
+
 interface SpeechState {
   text: string;
   /** the text is IPA */

@@ -623,6 +623,31 @@ fn syllables_flag_scan_skips_the_lyrics_argument() {
 /// `chimera` must speak without its checkout: the dictionaries used to be read from the path it was
 /// compiled at. Running a copied binary can't show that here, because that path still exists.
 #[test]
+fn dialect_california_is_the_old_name_of_accent_en_california() {
+    // the old option and the new one write the same sound, byte for byte
+    let old = tmp("dialect-california");
+    let new = tmp("accent-en-california");
+    let line = "I left my new blue shoes by the pool.";
+    let stdout_old = chimera(&["render", "text", &old, line, "female", "--dialect", "california"]);
+    let stdout_new = chimera(&["render", "text", &new, line, "female", "--accent", "en-california"]);
+    assert_eq!(
+        std::fs::read(format!("{old}.wav")).unwrap(),
+        std::fs::read(format!("{new}.wav")).unwrap(),
+        "--dialect california must say what --accent en-california says\n{stdout_old}\n{stdout_new}"
+    );
+    // and the old name of the default accent still names it
+    let orig = tmp("dialect-original");
+    chimera(&["render", "text", &orig, line, "female", "--dialect", "original"]);
+    let orig_new = tmp("accent-en-original");
+    chimera(&["render", "text", &orig_new, line, "female", "--accent", "en-original"]);
+    assert_eq!(
+        std::fs::read(format!("{orig}.wav")).unwrap(),
+        std::fs::read(format!("{orig_new}.wav")).unwrap(),
+        "--dialect original must say what --accent en-original says"
+    );
+}
+
+#[test]
 fn the_dictionaries_and_their_notices_are_built_into_the_binary() {
     let bin = std::fs::read(env!("CARGO_BIN_EXE_chimera")).unwrap();
     for name in ["cmudict.txt.gz", "mandarin.txt.gz"] {
