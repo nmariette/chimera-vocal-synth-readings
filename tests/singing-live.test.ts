@@ -825,20 +825,28 @@ describe("voice presets (#184)", () => {
     chooseVoice("default");
   });
 
-  test("the Voice menu: California is an accent on the voice chosen, and changes nothing else", async () => {
+  test("the Voice menu: a reading is a way of saying English text on the voice chosen, and changes nothing else", async () => {
     const { useStore } = await import("../src/ui/store.ts");
-    const { readAsEnglish, useSpeech } = await import("../src/ui/speech.ts");
+    const { DEFAULT_ACCENT, accentsFor, useSpeech } = await import("../src/ui/speech.ts");
     const { chooseBody, chooseVoice, pickVoice, voiceChoiceOf, voiceMenu } = await import("../src/ui/voices.ts");
     const { PRESETS } = await import("../src/ui/body.ts");
     const st = () => useStore.getState();
     const voice = () => ({ body: st().body, register: st().register, source: st().source, vibrato: useSing.getState().vibrato });
     const choice = () => voiceChoiceOf(st().body, st().register, st().source, useSing.getState().vibrato);
-    const menu = (offered = true, speak = true) => voiceMenu({ choice: choice(), california: useSpeech.getState().california, offered, speak });
-    const shown = (offered = true, speak = true) => {
-      const m = menu(offered, speak);
+    /** the accents the engine has, as the page asks for them: the menu is built from this list */
+    const list = (text = "The blue bag.", lang: "en" | "tr" | "es" | "fi" = "en", ipa = false) => accentsFor(text, lang, ipa);
+    const menu = (books = list(), speak = true) => voiceMenu({ choice: choice(), accent: useSpeech.getState().accent, accents: books, speak });
+    const shown = (books = list(), speak = true) => {
+      const m = menu(books, speak);
       return m.options.find((o) => o.value === m.value)!.label;
     };
-    const voices = ["default", "male1", "female1", "female2", "child1", "california"];
+    const pick = (item: string, offered = true, books = list()) => pickVoice(item, { offered, accents: books });
+    const CALIFORNIA = "en-california";
+    const voices = ["default", "male1", "female1", "female2", "child1", CALIFORNIA];
+
+    // the registry itself: a reading a build doesn't have is simply not listed
+    expect(list().map((a) => a.id)).toEqual([DEFAULT_ACCENT, CALIFORNIA]);
+    expect(list()[0]).toMatchObject({ label: "Original", language: "en", default: true, applies: true });
 
     // every voice is listed whichever body is chosen, a blend and a changed tone included
     for (const body of ["male", "female", "child"] as const) {
@@ -850,49 +858,55 @@ describe("voice presets (#184)", () => {
     expect(menu().options.map((o) => o.value)).toEqual([...voices, "custom"]);
     chooseVoice("default");
 
-    // on every voice: the accent goes on and off without touching it, and the menu names both
+    // on every voice: the reading goes on and off without touching it, and the menu names both
     for (const [id, label] of [["male1", "California · Male 1"], ["female1", "California · Female 1"], ["child1", "California · Child 1"], ["default", "California"]] as const) {
-      pickVoice(id, true);
+      pick(id);
       const before = voice();
-      pickVoice("california", true);
+      pick(CALIFORNIA);
       expect(voice()).toEqual(before);
       expect(shown()).toBe(label);
-      pickVoice(id, true);
-      expect(useSpeech.getState().california).toBe(false);
+      pick(id);
+      expect(useSpeech.getState().accent).toBe(DEFAULT_ACCENT);
       expect(voice()).toEqual(before);
       // Sing and Play show, and change, the voice alone
-      pickVoice("california", true);
-      expect(menu(false, false).value).toBe(id);
-      pickVoice("female2", false);
+      pick(CALIFORNIA);
+      expect(menu(list(), false).value).toBe(id);
+      pick("female2", false);
       expect(shown()).toBe("California · Female 2");
     }
 
-    // a tone of your own isn't hidden, and Custom takes the accent off it
-    pickVoice("california", true);
+    // a tone of your own isn't hidden, and Custom takes the reading off it
+    pick(CALIFORNIA);
     st().setSource({ breathiness: 0.55 });
     expect(shown()).toBe("California · Custom");
     expect(menu().options.at(-1)).toEqual({ value: "custom", label: "Custom", disabled: false });
-    pickVoice("custom", true);
+    pick("custom");
     expect(shown()).toBe("Custom");
     expect(st().source.breathiness).toBe(0.55);
-    // and a body chip leaves a preset without leaving the accent
-    pickVoice("female1", true);
-    pickVoice("california", true);
+    // and a body chip leaves a preset without leaving the reading
+    pick("female1");
+    pick(CALIFORNIA);
     chooseBody("male");
     expect(st().body).toEqual(PRESETS.male);
     expect(shown()).toBe("California");
 
-    // it is offered only for what it reads
-    expect(menu(false).options.find((o) => o.value === "california")).toEqual({ value: "california", label: "California (English only)", disabled: true });
-    expect(menu(false).value).toBe("default");
-    expect(readAsEnglish("The blue bag.", "en", false)).toBe(true);
-    expect(readAsEnglish("", "en", false)).toBe(true);
-    expect(readAsEnglish("The blue bag.", "tr", false)).toBe(false);
-    expect(readAsEnglish("ðə bˈlu bˈæɡ", "en", true)).toBe(false);
-    expect(readAsEnglish("Say 你好 to them.", "en", false)).toBe(false);
-    expect(readAsEnglish("nǐ hǎo", "en", false)).toBe(false);
+    // a reading applies to its language's words: not IPA, not another chip, not the mixed reader's text
+    const ipa = list("ðə bˈlu bˈæɡ", "en", true);
+    expect(ipa.find((a) => a.id === CALIFORNIA)).toMatchObject({ label: "California", language: "en", default: false, note: "American accent", applies: false });
+    expect(menu(ipa).options.find((o) => o.value === CALIFORNIA)).toEqual({ value: CALIFORNIA, label: "California (English only)", disabled: true });
+    expect(menu(ipa).value).toBe("default");
+    for (const [text, lang, isIpa, applies] of [
+      ["The blue bag.", "en", false, true],
+      ["", "en", false, true],
+      ["The blue bag.", "tr", false, false],
+      ["ðə bˈlu bˈæɡ", "en", true, false],
+      ["Say 你好 to them.", "en", false, false],
+      ["nǐ hǎo", "en", false, false],
+    ] as const) {
+      expect(list(text, lang, isIpa).find((a) => a.id === CALIFORNIA)!.applies).toBe(applies);
+    }
 
-    pickVoice("default", true);
+    pick("default");
   });
 
   test("a demo song follows the register, not the body", async () => {
