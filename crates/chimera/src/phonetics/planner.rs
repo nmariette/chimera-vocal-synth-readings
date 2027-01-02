@@ -1145,6 +1145,13 @@ pub struct PhraseInput {
     pub pause: Option<f64>,
 }
 
+/// A front end's phrase as the planner takes it: its own intonation and pause, not the plan's.
+impl From<&super::Phrase> for PhraseInput {
+    fn from(p: &super::Phrase) -> Self {
+        PhraseInput { segments: p.segments.clone(), intonation: Some(p.intonation), pause: Some(p.pause) }
+    }
+}
+
 /// Plan consecutive phrases (each with its own breath group and intonation) from t0.
 /// `o.intonation` is ignored (each phrase brings its own).
 pub fn plan_phrases(phrases: &[PhraseInput], o: &PlanOptions) -> Plan {

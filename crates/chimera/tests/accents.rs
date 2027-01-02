@@ -1,0 +1,124 @@
+//! Accents: the enum's metadata, and that both accents say exactly what the paths they are said
+//! with said (the default English front end, and `california::read`). The engine and the planner are
+//! untouched by the selection; an accent only chooses which text→plan code runs.
+
+use chimera::phonetics::{Phrase, Plan};
+use chimera::phonetics::accent::{Accent, CALIFORNIA, ORIGINAL, SpeechRequest, read_with};
+use chimera::phonetics::california;
+use chimera::phonetics::english::EnglishG2P;
+use chimera::phonetics::planner::{PhraseInput, PlanOptions, plan_phrases};
+use chimera::phonetics::syllables::Lang;
+use std::io::Read;
+use std::sync::OnceLock;
+
+fn g2p() -> &'static EnglishG2P {
+    static G: OnceLock<EnglishG2P> = OnceLock::new();
+    G.get_or_init(|| {
+        let path = format!("{}/../../public/data/cmudict.txt.gz", env!("CARGO_MANIFEST_DIR"));
+        let gz = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&gz[..]).read_to_string(&mut text).unwrap();
+        let mut g = EnglishG2P::new();
+        g.load_dict(&text);
+        assert!(g.is_loaded());
+        g
+    })
+}
+
+/// The options Speak plans English with: English speech's timing, and the body the page starts on.
+fn options() -> PlanOptions {
+    PlanOptions { t0: 0.05, f0: Some(205.0), english_speech: true, lang: Lang::En, ..Default::default() }
+}
+
+/// Whether two plans are the same score: compared as JSON, because a gesture's unset control is
+/// NaN, and NaN is not equal to itself (`Plan`'s `==` would say two identical runs differ).
+fn same_plan(a: &Plan, b: &Plan) -> bool {
+    serde_json::to_value(a).unwrap() == serde_json::to_value(b).unwrap()
+}
+
+const TEXTS: [&str; 6] = [
+    "I put the blue bag in the back of the van.",
+    "I left my new blue shoes by the pool.",
+    "Hey, I thought you were coming over after work. Do you still want to go?",
+    "The store's still open. I think it's still open. It's still open?",
+    "We got coffee at the little place by the water.",
+    "Wait, did you just say you got a new job?",
+];
+
+/// What the product said before the selection existed: the dictionary's phrases, the shared planner.
+fn original_path(text: &str) -> (Vec<Phrase>, Plan) {
+    let phrases = g2p().to_phrases(text);
+    let inputs: Vec<PhraseInput> = phrases.iter().map(PhraseInput::from).collect();
+    let plan = plan_phrases(&inputs, &options());
+    (phrases, plan)
+}
+
+#[test]
+fn the_enum_lists_the_default_accent_first_and_names_its_language() {
+    assert_eq!(Accent::default(), Accent::Original);
+    assert_eq!(Accent::ALL, &[Accent::Original, Accent::California], "both accents are compiled in");
+    assert_eq!(Accent::Original.id(), ORIGINAL);
+    assert_eq!(Accent::California.id(), CALIFORNIA);
+    assert_eq!(Accent::Original.label(), "Original");
+    assert_eq!(Accent::California.label(), "California");
+    assert_eq!(Accent::California.note(), "American accent");
+    assert_eq!(Accent::California.language(), Lang::En);
+    assert_eq!(Accent::from_id("original"), Some(Accent::Original));
+    assert_eq!(Accent::from_id("en-newjersey"), None);
+}
+
+#[test]
+fn the_original_accent_says_exactly_what_the_default_english_path_said() {
+    for text in TEXTS {
+        let req = SpeechRequest::new(text, options());
+        let (chosen, phrases, plan) = read_with("original", &req, g2p()).expect("English text is what the default accent reads");
+        assert_eq!(chosen, Accent::Original);
+        let (want_phrases, want_plan) = original_path(text);
+        assert_eq!(phrases, want_phrases, "{text}");
+        assert!(same_plan(&plan, &want_plan), "{text}: the selection moved the plan");
+        // and the pronunciation the UI highlights is the dictionary's
+        assert_eq!(phrases.iter().map(|p| p.words.clone()).collect::<Vec<_>>(), want_phrases.iter().map(|p| p.words.clone()).collect::<Vec<_>>(), "{text}");
+    }
+}
+
+#[test]
+fn the_california_accent_says_exactly_what_california_read_said() {
+    for text in TEXTS {
+        let req = SpeechRequest::new(text, options());
+        let (chosen, phrases, plan) = read_with(CALIFORNIA, &req, g2p()).expect("English text is what the California accent reads");
+        assert_eq!(chosen, Accent::California);
+        let (want_phrases, want_plan) = california::read(g2p(), text, &options());
+        assert_eq!(phrases, want_phrases, "{text}");
+        assert!(same_plan(&plan, &want_plan), "{text}: the selection moved the plan");
+    }
+}
+
+#[test]
+fn a_text_with_no_accent_falls_back_to_the_default_one() {
+    let req = SpeechRequest::new("Hello world.", options());
+    // a name no build has: the default accent, not an error
+    let (chosen, _, plan) = read_with("en-newjersey", &req, g2p()).expect("the default accent reads English");
+    assert_eq!(chosen, Accent::Original);
+    assert!(same_plan(&plan, &original_path("Hello world.").1));
+}
+
+#[test]
+fn mixed_script_text_is_no_accent_s_and_ipa_and_other_languages_are_the_caller_s() {
+    // the browser's mixed reader says a line with Han characters: no accent applies, and the page
+    // reads it through `speak::to_phrases` instead (that is what greys the accent out)
+    let mixed = SpeechRequest::new("Say 你好 to them.", options()).with_mixed(true);
+    match read_with(CALIFORNIA, &mixed, g2p()) {
+        Err(e) => assert_eq!(e, chimera::phonetics::accent::AccentError::NotApplicable { accent: Accent::Original }),
+        Ok(_) => panic!("the mixed reader's text is no accent's"),
+    }
+    // the plugin and the CLI read such text as English (`mixed` false), as they always have
+    let words = SpeechRequest::new("Say 你好 to them.", options());
+    assert_eq!(read_with(CALIFORNIA, &words, g2p()).unwrap().0, Accent::California);
+    // IPA and another language's text are the caller's own front ends
+    for req in [
+        SpeechRequest::new("həˈloʊ", options()).with_ipa(true),
+        SpeechRequest::new("Hola mundo.", PlanOptions { lang: Lang::Es, ..options() }),
+    ] {
+        assert!(read_with(CALIFORNIA, &req, g2p()).is_err());
+    }
+}
